@@ -1,0 +1,398 @@
+/**
+ * LureLens Core Binary & Pixel Image Forensics Engine
+ * 100% local, zero-cloud, deterministic DataView + HTML5 Canvas ELA.
+ */
+
+const KNOWN_SIGNATURES = [
+  { name: 'Adobe Photoshop', regex: /Photoshop|Adobe Photoshop/i },
+  { name: 'GIMP', regex: /\bGIMP\b/i },
+  { name: 'Midjourney', regex: /Midjourney/i },
+  { name: 'DALL-E', regex: /DALL-?E/i },
+  { name: 'Stable Diffusion', regex: /Stable Diffusion|AUTOMATIC1111|ComfyUI|parameters\x00/i },
+  { name: 'Canva', regex: /\bCanva\b/i },
+  { name: 'FFmpeg / Lavc', regex: /\bLavc\d+|\bLavf\d+/i },
+  { name: 'Adobe Lightroom', regex: /Lightroom/i },
+];
+
+const JPEG_MARKER_NAMES = {
+  0xffe0: 'APP0 (JFIF)',
+  0xffe1: 'APP1 (EXIF / XMP)',
+  0xffe2: 'APP2 (ICC Profile)',
+  0xffed: 'APP13 (Photoshop / IPTC)',
+  0xffee: 'APP14 (Adobe)',
+  0xffdb: 'DQT (Quantization Table)',
+  0xffc0: 'SOF0 (Baseline DCT)',
+  0xffc2: 'SOF2 (Progressive DCT)',
+  0xffc4: 'DHT (Huffman Table)',
+  0xffda: 'SOS (Start of Scan)',
+  0xfffe: 'COM (Comment)',
+};
+
+function bytesToHex(view, start, length) {
+  const out = [];
+  const end = Math.min(view.byteLength, start + length);
+  for (let i = start; i < end; i++) {
+    out.push(view.getUint8(i).toString(16).padStart(2, '0').toUpperCase());
+  }
+  return out.join(' ');
+}
+
+function extractAsciiStrings(uint8, minLen = 4, maxStrings = 2000) {
+  const strings = [];
+  let current = '';
+  // Scan header + tail regions (or up to 512KB) for efficiency on huge files
+  const scanLimit = Math.min(uint8.length, 512 * 1024);
+  for (let i = 0; i < scanLimit; i++) {
+    const code = uint8[i];
+    if (code >= 32 && code <= 126) {
+      current += String.fromCharCode(code);
+    } else {
+      if (current.length >= minLen) {
+        strings.push(current);
+        if (strings.length >= maxStrings) break;
+      }
+      current = '';
+    }
+  }
+  if (current.length >= minLen && strings.length < maxStrings) {
+    strings.push(current);
+  }
+  return strings;
+}
+
+function parseJpegMarkers(view) {
+  const markers = [];
+  let hasExif = false;
+  let hasJFIF = false;
+  let hasPhotoshop = false;
+  let dqtCount = 0;
+
+  let offset = 2; // Skip 0xFFD8
+  const len = view.byteLength;
+
+  while (offset + 1 < len) {
+    if (view.getUint8(offset) !== 0xff) {
+      offset += 1;
+      continue;
+    }
+
+    // Skip fill bytes 0xFF
+    while (offset < len && view.getUint8(offset) === 0xff) {
+      offset += 1;
+    }
+    if (offset >= len) break;
+
+    const markerByte = view.getUint8(offset);
+    const marker = 0xff00 | markerByte;
+    offset += 1;
+
+    // Standalone markers without length
+    if (marker === 0xffd9) {
+      markers.push({
+        marker: '0xFFD9',
+        name: 'EOI (End of Image)',
+        offset: offset - 2,
+        length: 0,
+      });
+      break;
+    }
+    if (marker === 0xff01 || (marker >= 0xffd0 && marker <= 0xffd7)) {
+      continue;
+    }
+
+    if (offset + 2 > len) break;
+    const segLen = view.getUint16(offset, false);
+    const segOffset = offset - 2;
+
+    if (marker === 0xffe1) hasExif = true;
+    if (marker === 0xffe0) hasJFIF = true;
+    if (marker === 0xffed) hasPhotoshop = true;
+    if (marker === 0xffdb) dqtCount += 1;
+
+    markers.push({
+      marker: `0x${marker.toString(16).toUpperCase()}`,
+      name: JPEG_MARKER_NAMES[marker] || `Marker 0x${marker.toString(16).toUpperCase()}`,
+      offset: segOffset,
+      length: segLen,
+    });
+
+    if (marker === 0xffda) {
+      // Start of Scan: entropy-coded data follows until EOI
+      break;
+    }
+
+    if (segLen < 2) break;
+    offset += segLen;
+  }
+
+  return { markers, hasExif, hasJFIF, hasPhotoshop, dqtCount };
+}
+
+function parsePngChunks(view) {
+  const markers = [];
+  let hasExif = false;
+  let offset = 8; // Skip 8-byte PNG signature
+  const len = view.byteLength;
+
+  while (offset + 8 <= len && markers.length < 64) {
+    const chunkLen = view.getUint32(offset, false);
+    const type = String.fromCharCode(
+      view.getUint8(offset + 4),
+      view.getUint8(offset + 5),
+      view.getUint8(offset + 6),
+      view.getUint8(offset + 7)
+    );
+    if (type === 'eXIf') hasExif = true;
+    markers.push({
+      marker: type,
+      name: `PNG Chunk (${type})`,
+      offset,
+      length: chunkLen,
+    });
+    if (type === 'IEND') break;
+    offset += 12 + chunkLen;
+  }
+
+  return { markers, hasExif, hasJFIF: false, hasPhotoshop: false, dqtCount: 0 };
+}
+
+function loadImageElement(src) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = () => reject(new Error('Failed to decode image into HTML5 Canvas'));
+    img.src = src;
+  });
+}
+
+async function computeELA(file) {
+  const originalUrl = URL.createObjectURL(file);
+  try {
+    const img = await loadImageElement(originalUrl);
+    const width = img.naturalWidth || img.width;
+    const height = img.naturalHeight || img.height;
+
+    if (!width || !height) {
+      throw new Error('Image has zero dimensions');
+    }
+
+    // Cap working canvas to 1200px max dimension for responsive local analysis while preserving aspect
+    const maxDim = 1200;
+    const scale = Math.min(1, maxDim / Math.max(width, height));
+    const w = Math.max(1, Math.round(width * scale));
+    const h = Math.max(1, Math.round(height * scale));
+
+    // Canvas A: Original
+    const canvasA = document.createElement('canvas');
+    canvasA.width = w;
+    canvasA.height = h;
+    const ctxA = canvasA.getContext('2d', { willReadFrequently: true });
+    ctxA.drawImage(img, 0, 0, w, h);
+    const origData = ctxA.getImageData(0, 0, w, h);
+
+    // Re-encode to JPEG at 0.90 quality
+    const reencodedUrl = canvasA.toDataURL('image/jpeg', 0.90);
+    const reencodedImg = await loadImageElement(reencodedUrl);
+
+    // Canvas B: Re-encoded
+    const canvasB = document.createElement('canvas');
+    canvasB.width = w;
+    canvasB.height = h;
+    const ctxB = canvasB.getContext('2d', { willReadFrequently: true });
+    ctxB.drawImage(reencodedImg, 0, 0, w, h);
+    const compData = ctxB.getImageData(0, 0, w, h);
+
+    // Canvas C: 15x Amplified Absolute Difference
+    const canvasC = document.createElement('canvas');
+    canvasC.width = w;
+    canvasC.height = h;
+    const ctxC = canvasC.getContext('2d');
+    const elaImageData = ctxC.createImageData(w, h);
+
+    const a = origData.data;
+    const b = compData.data;
+    const out = elaImageData.data;
+    const pixelCount = w * h;
+    const amplification = 15;
+
+    let sumError = 0;
+    // Track 16x16 grid block means for localized variance
+    const gridCols = 16;
+    const gridRows = 16;
+    const blockSums = new Float64Array(gridCols * gridRows);
+    const blockCounts = new Uint32Array(gridCols * gridRows);
+
+    for (let y = 0; y < h; y++) {
+      const gy = Math.min(gridRows - 1, Math.floor((y / h) * gridRows));
+      for (let x = 0; x < w; x++) {
+        const idx = (y * w + x) * 4;
+        const dr = Math.abs(a[idx] - b[idx]);
+        const dg = Math.abs(a[idx + 1] - b[idx + 1]);
+        const db = Math.abs(a[idx + 2] - b[idx + 2]);
+
+        const pixelErr = (dr + dg + db) / 3;
+        sumError += pixelErr;
+
+        const gx = Math.min(gridCols - 1, Math.floor((x / w) * gridCols));
+        const gIdx = gy * gridCols + gx;
+        blockSums[gIdx] += pixelErr;
+        blockCounts[gIdx] += 1;
+
+        out[idx] = Math.min(255, dr * amplification);
+        out[idx + 1] = Math.min(255, dg * amplification);
+        out[idx + 2] = Math.min(255, db * amplification);
+        out[idx + 3] = 255;
+      }
+    }
+
+    ctxC.putImageData(elaImageData, 0, 0);
+    const elaDataUrl = canvasC.toDataURL('image/png');
+    const originalDataUrl = canvasA.toDataURL('image/png');
+
+    const meanError = Number((sumError / pixelCount).toFixed(2));
+
+    // Compute variance across spatial blocks (high variance = localized splicing/editing)
+    const blockMeans = [];
+    for (let i = 0; i < blockSums.length; i++) {
+      if (blockCounts[i] > 0) {
+        blockMeans.push(blockSums[i] / blockCounts[i]);
+      }
+    }
+    const overallBlockMean =
+      blockMeans.reduce((acc, v) => acc + v, 0) / Math.max(1, blockMeans.length);
+    const variance =
+      blockMeans.reduce((acc, v) => acc + Math.pow(v - overallBlockMean, 2), 0) /
+      Math.max(1, blockMeans.length);
+    const varianceScore = Number(Math.sqrt(variance).toFixed(2));
+
+    return {
+      width,
+      height,
+      elaDataUrl,
+      originalDataUrl,
+      meanError,
+      varianceScore,
+    };
+  } finally {
+    URL.revokeObjectURL(originalUrl);
+  }
+}
+
+/**
+ * Perform binary header inspection + Canvas ELA on an uploaded image File.
+ * @param {File} file
+ */
+export async function analyzeImageFile(file) {
+  if (!file) {
+    throw new Error('No file provided to analyzeImageFile');
+  }
+
+  const buffer = await file.arrayBuffer();
+  const view = new DataView(buffer);
+  const uint8 = new Uint8Array(buffer);
+  const magicHex = bytesToHex(view, 0, 12);
+
+  let format = 'UNKNOWN';
+  if (view.byteLength >= 2 && view.getUint16(0, false) === 0xffd8) {
+    format = 'JPEG';
+  } else if (view.byteLength >= 4 && view.getUint32(0, false) === 0x89504e47) {
+    format = 'PNG';
+  } else if (
+    view.byteLength >= 12 &&
+    String.fromCharCode(view.getUint8(0), view.getUint8(1), view.getUint8(2), view.getUint8(3)) === 'RIFF' &&
+    String.fromCharCode(view.getUint8(8), view.getUint8(9), view.getUint8(10), view.getUint8(11)) === 'WEBP'
+  ) {
+    format = 'WEBP';
+  }
+
+  let parsed = {
+    markers: [],
+    hasExif: false,
+    hasJFIF: false,
+    hasPhotoshop: false,
+    dqtCount: 0,
+  };
+
+  if (format === 'JPEG') {
+    parsed = parseJpegMarkers(view);
+  } else if (format === 'PNG') {
+    parsed = parsePngChunks(view);
+  }
+
+  const asciiStrings = extractAsciiStrings(uint8);
+  const joinedStrings = asciiStrings.join('\n');
+  const signatures = [];
+
+  for (const sig of KNOWN_SIGNATURES) {
+    if (sig.regex.test(joinedStrings)) {
+      signatures.push(sig.name);
+    }
+  }
+
+  // Check for stripped EXIF metadata
+  const strippedExif = !parsed.hasExif;
+
+  // Run HTML5 Canvas ELA
+  const ela = await computeELA(file);
+
+  const flags = [];
+  if (strippedExif) {
+    flags.push({
+      severity: 'MEDIUM',
+      code: 'STRIPPED_EXIF',
+      label: 'Stripped EXIF Metadata',
+      detail: 'No camera EXIF (0xFFE1 / eXIf) segment found. Common in scraped, downloaded, or social-recompressed profile photos.',
+    });
+  }
+  if (parsed.hasPhotoshop || signatures.length > 0) {
+    flags.push({
+      severity: 'HIGH',
+      code: 'SOFTWARE_SIGNATURE',
+      label: 'Editing / AI Software Signature Detected',
+      detail: `Found binary strings/markers: ${signatures.length > 0 ? signatures.join(', ') : 'APP13 Photoshop/IPTC'}`,
+    });
+  }
+  if (ela.varianceScore >= 3.2) {
+    flags.push({
+      severity: 'HIGH',
+      code: 'ELA_HIGH_VARIANCE',
+      label: 'Localized ELA Variance Anomaly',
+      detail: `Spatial error variance ${ela.varianceScore} (>= 3.2) suggests localized splicing, retouching, or composite overlays.`,
+    });
+  } else if (ela.varianceScore >= 1.8) {
+    flags.push({
+      severity: 'MEDIUM',
+      code: 'ELA_MODERATE_VARIANCE',
+      label: 'Moderate ELA Spatial Variance',
+      detail: `Spatial error variance ${ela.varianceScore} indicates uneven compression across regions.`,
+    });
+  }
+
+  let tamperRisk = 'LOW';
+  if (flags.some((f) => f.severity === 'HIGH')) {
+    tamperRisk = 'HIGH';
+  } else if (flags.length > 0) {
+    tamperRisk = 'MEDIUM';
+  }
+
+  return {
+    fileName: file.name,
+    fileSize: file.size,
+    format,
+    magicHex,
+    dimensions: { width: ela.width, height: ela.height },
+    hasExif: parsed.hasExif,
+    hasJFIF: parsed.hasJFIF,
+    hasPhotoshop: parsed.hasPhotoshop,
+    dqtCount: parsed.dqtCount,
+    strippedExif,
+    markers: parsed.markers,
+    signatures,
+    flags,
+    tamperRisk,
+    elaDataUrl: ela.elaDataUrl,
+    originalDataUrl: ela.originalDataUrl,
+    meanError: ela.meanError,
+    varianceScore: ela.varianceScore,
+  };
+}
