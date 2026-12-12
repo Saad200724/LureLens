@@ -1,0 +1,21 @@
+# Dependencies & Build Outputs
+node_modules/
+desktop/node_modules/
+desktop/dist/
+desktop/package-lock.json
+
+# Android Build & Local Config
+android/.gradle/
+android/app/build/
+android/build/
+android/local.properties
+*.apk
+*.aab
+*.ap_
+
+# IDE & OS
+.DS_Store
+Thumbs.db
+.idea/
+*.iml
+.vscode/
