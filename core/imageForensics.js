@@ -9,6 +9,9 @@ const KNOWN_SIGNATURES = [
   { name: 'Midjourney', regex: /Midjourney/i },
   { name: 'DALL-E / OpenAI', regex: /DALL-?E|OpenAI|ChatGPT/i },
   { name: 'Stable Diffusion / ComfyUI', regex: /Stable Diffusion|AUTOMATIC1111|ComfyUI|parameters\x00/i },
+  { name: 'Google Imagen / Gemini AI', regex: /Made with Google AI|Imagen|SynthID/i },
+  { name: 'Black Forest / Flux', regex: /\bFlux\b|Black Forest Labs/i },
+  { name: 'Adobe Firefly', regex: /Adobe Firefly/i },
   { name: 'C2PA / AI Provenance', regex: /c2pa|jumbf|trainedAlgorithmicMedia|Made with Google AI/i },
   { name: 'Canva', regex: /\bCanva\b/i },
   { name: 'FFmpeg / Lavc', regex: /\bLavc\d+|\bLavf\d+/i },
@@ -53,25 +56,33 @@ function bytesToHex(view, start, length) {
   return out.join(' ');
 }
 
-function extractAsciiStrings(uint8, minLen = 4, maxStrings = 2000) {
+function extractAsciiStrings(uint8, minLen = 4, maxStrings = 3000) {
   const strings = [];
-  let current = '';
-  // Scan header + tail regions (or up to 512KB) for efficiency on huge files
-  const scanLimit = Math.min(uint8.length, 512 * 1024);
-  for (let i = 0; i < scanLimit; i++) {
-    const code = uint8[i];
-    if (code >= 32 && code <= 126) {
-      current += String.fromCharCode(code);
-    } else {
-      if (current.length >= minLen) {
-        strings.push(current);
-        if (strings.length >= maxStrings) break;
+  const pushSlice = (start, end) => {
+    let current = '';
+    for (let i = start; i < end; i++) {
+      const code = uint8[i];
+      if (code >= 32 && code <= 126) {
+        current += String.fromCharCode(code);
+      } else {
+        if (current.length >= minLen) {
+          strings.push(current);
+          if (strings.length >= maxStrings) return;
+        }
+        current = '';
       }
-      current = '';
     }
-  }
-  if (current.length >= minLen && strings.length < maxStrings) {
-    strings.push(current);
+    if (current.length >= minLen && strings.length < maxStrings) {
+      strings.push(current);
+    }
+  };
+
+  const headLimit = Math.min(uint8.length, 512 * 1024);
+  pushSlice(0, headLimit);
+
+  if (uint8.length > 512 * 1024 && strings.length < maxStrings) {
+    const tailStart = Math.max(headLimit, uint8.length - 256 * 1024);
+    pushSlice(tailStart, uint8.length);
   }
   return strings;
 }
@@ -224,6 +235,7 @@ function parseJpegMarkers(view) {
 
 function parsePngChunks(view) {
   const markers = [];
+  const textChunks = [];
   let hasExif = false;
   let offset = 8; // Skip 8-byte PNG signature
   const len = view.byteLength;
@@ -237,6 +249,16 @@ function parsePngChunks(view) {
       view.getUint8(offset + 7)
     );
     if (type === 'eXIf') hasExif = true;
+    if ((type === 'tEXt' || type === 'iTXt') && chunkLen > 0 && offset + 8 + chunkLen <= len) {
+      const start = offset + 8;
+      const end = Math.min(len, start + Math.min(chunkLen, 8192));
+      let decoded = '';
+      for (let i = start; i < end; i++) {
+        const c = view.getUint8(i);
+        decoded += c === 0 ? ' ' : c >= 32 && c <= 126 ? String.fromCharCode(c) : '';
+      }
+      if (decoded.trim()) textChunks.push(decoded.trim());
+    }
     markers.push({
       marker: type,
       name: `PNG Chunk (${type})`,
@@ -247,7 +269,7 @@ function parsePngChunks(view) {
     offset += 12 + chunkLen;
   }
 
-  return { markers, hasExif, hasJFIF: false, hasPhotoshop: false, dqtCount: 0 };
+  return { markers, hasExif, hasJFIF: false, hasPhotoshop: false, dqtCount: 0, textChunks };
 }
 
 function parseWebpChunks(view) {
@@ -456,6 +478,9 @@ export async function analyzeImageFile(file) {
   }
 
   const asciiStrings = extractAsciiStrings(uint8);
+  if (Array.isArray(parsed.textChunks) && parsed.textChunks.length > 0) {
+    asciiStrings.push(...parsed.textChunks);
+  }
   const joinedStrings = asciiStrings.join('\n');
   const signatures = [];
 
@@ -481,7 +506,8 @@ export async function analyzeImageFile(file) {
     });
   }
   const dimKey = `${ela.width}x${ela.height}`;
-  if (strippedExif && AI_NATIVE_DIMENSIONS.has(dimKey)) {
+  const isAiDimensions = strippedExif && AI_NATIVE_DIMENSIONS.has(dimKey);
+  if (isAiDimensions) {
     flags.push({
       severity: 'MEDIUM',
       code: 'AI_NATIVE_GEOMETRY',
@@ -520,6 +546,46 @@ export async function analyzeImageFile(file) {
     tamperRisk = 'MEDIUM';
   }
 
+  let forensicSummary;
+  if (parsed.hasPhotoshop || signatures.length > 0) {
+    const sigText = signatures.length > 0 ? signatures.join(', ') : 'APP13 Photoshop/IPTC';
+    forensicSummary = {
+      originType: 'CONFIRMED_AI_OR_EDITED_METADATA',
+      verdictTitle: `AI Generator or Editing Software Embedded (${sigText})`,
+      explanation: `Binary header/chunk scan detected "${sigText}" inside the file bytes alongside ELA variance ${ela.varianceScore}.`,
+      honeytrapContext:
+        'High-confidence synthetic or edited asset: do not accept this photo as proof of a real identity or live selfie.',
+    };
+  } else if (ela.varianceScore >= 3.2) {
+    forensicSummary = {
+      originType: 'LOCALIZED_SPLICE_ANOMALY',
+      verdictTitle: `Localized Tampering / Splice Detected (ELA Variance ${ela.varianceScore})`,
+      explanation: `15x Error Level Analysis detected strong compression mismatch across 16x16 spatial blocks (variance ${ela.varianceScore} >= 3.2, mean error ${ela.meanError}).`,
+      honeytrapContext:
+        'Common in pasted faces, altered ID badges, doctored screenshots, and manipulated verification photos.',
+    };
+  } else if (strippedExif) {
+    forensicSummary = {
+      originType: 'STRIPPED_OR_RECOMPRESSED_ASSET',
+      verdictTitle: isAiDimensions
+        ? `No Camera EXIF + AI-Native Grid (${dimKey})`
+        : 'Stripped EXIF Metadata (Downloaded / Recompressed)',
+      explanation: isAiDimensions
+        ? `No hardware camera EXIF found and pixel resolution (${dimKey}) matches standard AI diffusion output dimensions. Stripped AI images without signatures cannot be proven 100% synthetic locally.`
+        : 'Hardware camera EXIF (Make, Model, Timestamp) is absent. This occurs in downloaded web avatars, AI exports with scrubbed metadata, and social-media recompressed photos.',
+      honeytrapContext:
+        'Catfishers routinely reuse scraped web photos or AI portraits washed through messaging apps to strip camera origin tags.',
+    };
+  } else {
+    forensicSummary = {
+      originType: 'CONSISTENT_CAMERA_ORIGINAL',
+      verdictTitle: 'Camera EXIF Present + Uniform Compression Profile',
+      explanation: `Camera EXIF metadata is intact and 15x ELA spatial variance (${ela.varianceScore}) shows consistent recompression across the frame.`,
+      honeytrapContext:
+        'Consistent with an unedited camera photo, though identity should still be corroborated against behavioral signals.',
+    };
+  }
+
   return {
     fileName: file.name,
     fileSize: file.size,
@@ -536,6 +602,7 @@ export async function analyzeImageFile(file) {
     signatures,
     flags,
     tamperRisk,
+    forensicSummary,
     elaDataUrl: ela.elaDataUrl,
     originalDataUrl: ela.originalDataUrl,
     meanError: ela.meanError,

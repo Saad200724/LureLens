@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Upload, Download, FileText, Trash2, History, Globe } from 'lucide-react';
+import { Upload, Download, FileText, Trash2, History, Globe, UserPlus } from 'lucide-react';
 import { analyzeConversation } from '@core/engine.js';
+import { parseChatInput } from '../utils/chatParsers.js';
 import TelemetryPanel from './TelemetryPanel.jsx';
 
 const VAULT_KEY = 'lurelens_audit_vault_v1';
@@ -22,111 +23,13 @@ function saveVault(entries) {
   }
 }
 
-function parseWhatsAppDate(dateStr, timeStr) {
-  const parts = dateStr.split(/[\/.-]/).map((n) => parseInt(n, 10));
-  if (parts.length !== 3) return Date.now();
-
-  let [d, m, y] = parts;
-  if (y < 100) y += 2000;
-  // Handle MM/DD/YYYY if second part > 12
-  if (m > 12 && d <= 12) {
-    [d, m] = [m, d];
-  }
-
-  const timeMatch = timeStr.trim().match(/^(\d{1,2}):(\d{2})(?::(\d{2}))?\s*(AM|PM)?$/i);
-  if (!timeMatch) return new Date(y, m - 1, d).getTime();
-
-  let hours = parseInt(timeMatch[1], 10);
-  const mins = parseInt(timeMatch[2], 10);
-  const secs = timeMatch[3] ? parseInt(timeMatch[3], 10) : 0;
-  const ampm = timeMatch[4]?.toUpperCase();
-
-  if (ampm === 'PM' && hours < 12) hours += 12;
-  if (ampm === 'AM' && hours === 12) hours = 0;
-
-  return new Date(y, m - 1, d, hours, mins, secs).getTime();
-}
-
-function parseWhatsAppTxt(content) {
-  const lines = content.split(/\r?\n/);
-  const parsed = [];
-
-  // Format 1: [DD/MM/YY, HH:MM(:SS)? (AM/PM)?] Name: Message
-  const bracketRegex =
-    /^\[(\d{1,2}[\/.-]\d{1,2}[\/.-]\d{2,4}),\s*(\d{1,2}:\d{2}(?::\d{2})?(?:\s*[AP]M)?)\]\s*([^:]+):\s*(.*)$/i;
-  // Format 2: DD/MM/YYYY, HH:MM(:SS)? (AM/PM)? - Name: Message
-  const dashRegex =
-    /^(\d{1,2}[\/.-]\d{1,2}[\/.-]\d{2,4}),\s*(\d{1,2}:\d{2}(?::\d{2})?(?:\s*[AP]M)?)\s*-\s*([^:]+):\s*(.*)$/i;
-
-  for (const rawLine of lines) {
-    const line = rawLine.replace(/[\u200e\u200f\ufeff]/g, '');
-    const m1 = line.match(bracketRegex);
-    const m2 = !m1 ? line.match(dashRegex) : null;
-    const match = m1 || m2;
-
-    if (match) {
-      const [, dateStr, timeStr, senderName, text] = match;
-      parsed.push({
-        id: `wa-${parsed.length + 1}`,
-        rawSender: senderName.trim(),
-        text: text.trim(),
-        timestamp: parseWhatsAppDate(dateStr, timeStr),
-      });
-    } else if (parsed.length > 0 && line.trim() !== '') {
-      // Multi-line message continuation
-      parsed[parsed.length - 1].text += `\n${line.trim()}`;
-    }
-  }
-
-  return parsed;
-}
-
-function flattenTelegramText(textField) {
-  if (typeof textField === 'string') return textField;
-  if (Array.isArray(textField)) {
-    return textField
-      .map((item) => (typeof item === 'string' ? item : item?.text || ''))
-      .join('');
-  }
-  return '';
-}
-
-function parseTelegramJson(content) {
-  const data = JSON.parse(content);
-  const rawList = Array.isArray(data) ? data : Array.isArray(data?.messages) ? data.messages : [];
-  const parsed = [];
-
-  for (const item of rawList) {
-    if (!item || (item.type && item.type !== 'message')) continue;
-    const text = flattenTelegramText(item.text).trim();
-    if (!text) continue;
-
-    const rawSender = (item.from || item.actor || item.from_id || 'Unknown').toString().trim();
-    let timestamp = Date.now();
-    if (item.date_unixtime) {
-      timestamp = Number(item.date_unixtime) * 1000;
-    } else if (item.date) {
-      const ts = Date.parse(item.date);
-      if (Number.isFinite(ts)) timestamp = ts;
-    }
-
-    parsed.push({
-      id: `tg-${item.id || parsed.length + 1}`,
-      rawSender,
-      text,
-      timestamp,
-    });
-  }
-
-  return parsed;
-}
-
-export default function ChatAuditor() {
+export default function ChatAuditor({ onPersonIngest }) {
   const [fileName, setFileName] = useState(null);
   const [formatLabel, setFormatLabel] = useState(null);
   const [rawMessages, setRawMessages] = useState([]);
   const [meParticipant, setMeParticipant] = useState('');
   const [error, setError] = useState(null);
+  const [savedNotice, setSavedNotice] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
   const [sgdVersion, setSgdVersion] = useState(0);
   const [vault, setVault] = useState(() => loadVault());
@@ -149,6 +52,7 @@ export default function ChatAuditor() {
 
   const loadExtThread = (thread) => {
     setError(null);
+    setSavedNotice(false);
     const contactLabel = thread.contact || thread.host || 'Contact';
     setFileName(`${contactLabel} (${thread.host})`);
     setFormatLabel('Live Chrome Extension');
@@ -201,44 +105,40 @@ export default function ChatAuditor() {
     processFile(file);
   };
 
-  const pasteExtensionJson = async () => {
+  const pasteChatFromClipboard = async () => {
     setError(null);
+    setSavedNotice(false);
     try {
       const text = await navigator.clipboard.readText();
       if (!text || !text.trim()) {
-        setError('Clipboard is empty. Click "COPY FOR DESKTOP" inside the Chrome Extension first.');
+        setError('Clipboard is empty. Copy any chat transcript or click "COPY FOR DESKTOP" in the extension first.');
         return;
       }
-      const file = new File([text], 'extension_thread.json', { type: 'application/json' });
+      const ext = text.trim().startsWith('{') || text.trim().startsWith('[') ? 'json' : 'txt';
+      const file = new File([text], `pasted_chat.${ext}`, { type: 'text/plain' });
       processFile(file);
     } catch {
-      setError('Clipboard read blocked by browser. Use "EXPORT .JSON" in the Chrome Extension and drop the file here.');
+      setError('Clipboard read blocked by browser. Drop a .txt / .json / .csv export or use Peoples -> "+ Paste / Import Chat".');
     }
   };
 
   const processFile = async (file) => {
     if (!file) return;
     setError(null);
+    setSavedNotice(false);
 
     try {
       const content = await file.text();
-      let parsed = [];
-      let detectedFormat = '';
-
-      if (file.name.toLowerCase().endsWith('.json') || content.trim().startsWith('{')) {
-        parsed = parseTelegramJson(content);
-        detectedFormat = content.includes('LureLens-Extension') ? 'Chrome Extension JSON' : 'Telegram JSON';
-      } else {
-        parsed = parseWhatsAppTxt(content);
-        detectedFormat = 'WhatsApp TXT';
-      }
+      const parsedResult = parseChatInput(content, file.name);
+      const parsed = parsedResult.messages;
+      const detectedFormat = parsedResult.formatLabel;
 
       if (parsed.length === 0) {
-        setError('No valid messages found. Verify WhatsApp .txt or Telegram .json export format.');
+        setError('No valid messages found. Verify WhatsApp .txt, Viber .csv, Telegram/Meta .json, or transcript format.');
         return;
       }
 
-      const uniqueSenders = Array.from(new Set(parsed.map((m) => m.rawSender)));
+      const uniqueSenders = parsedResult.participants;
       const defaultMe = uniqueSenders[0] || '';
       setFileName(file.name);
       setFormatLabel(detectedFormat);
@@ -259,6 +159,28 @@ export default function ChatAuditor() {
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to parse chat export');
     }
+  };
+
+  const handleSaveToPeoples = () => {
+    if (!onPersonIngest || normalizedMessages.length === 0) return;
+    const otherContact =
+      participants.find((p) => p !== meParticipant) || fileName || 'Audited Contact';
+    const platformHint = formatLabel?.includes('Viber')
+      ? 'Viber'
+      : formatLabel?.includes('Telegram')
+      ? 'Telegram'
+      : formatLabel?.includes('Meta')
+      ? 'Messenger'
+      : formatLabel?.includes('WhatsApp')
+      ? 'WhatsApp'
+      : 'Local';
+    onPersonIngest({
+      contact: otherContact,
+      platform: platformHint,
+      messages: normalizedMessages,
+    });
+    setSavedNotice(true);
+    setTimeout(() => setSavedNotice(false), 2000);
   };
 
   const handleDrop = (e) => {
@@ -301,15 +223,15 @@ export default function ChatAuditor() {
   return (
     <div className="flex flex-col h-full">
       {/* Top Bar */}
-      <div className="h-12 px-4 border-b border-[#27272A] bg-[#111114] flex items-center justify-between gap-3 shrink-0">
-        <div className="flex items-center gap-3">
+      <div className="min-h-12 px-4 py-2 border-b border-[#27272A] bg-[#111114] flex flex-wrap items-center justify-between gap-2 shrink-0">
+        <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
             onClick={() => fileInputRef.current?.click()}
             className="px-3 py-1.5 text-xs font-medium border border-[#27272A] bg-[#09090B] hover:border-[#52525B] text-[#FAFAFA] flex items-center gap-1.5 cursor-pointer"
           >
             <Upload className="w-3.5 h-3.5 text-[#A1A1AA]" />
-            Load Chat Export (.txt / .json)
+            Load Chat (.txt / .json / .csv)
           </button>
 
           <button
@@ -322,16 +244,16 @@ export default function ChatAuditor() {
 
           <button
             type="button"
-            onClick={pasteExtensionJson}
+            onClick={pasteChatFromClipboard}
             className="px-2.5 py-1.5 text-[11px] font-mono border border-[#27272A] bg-[#18181B] hover:border-[#52525B] text-[#A1A1AA] hover:text-[#FAFAFA] cursor-pointer"
           >
-            Paste Extension JSON
+            Paste Chat / JSON
           </button>
 
           <input
             ref={fileInputRef}
             type="file"
-            accept=".txt,.json"
+            accept=".txt,.json,.csv"
             className="hidden"
             onChange={(e) => processFile(e.target.files?.[0])}
           />
@@ -354,15 +276,27 @@ export default function ChatAuditor() {
           )}
         </div>
 
-        <button
-          type="button"
-          disabled={rawMessages.length === 0}
-          onClick={handleExportReport}
-          className="px-3 py-1.5 text-xs font-mono border border-[#27272A] bg-[#18181B] text-[#FAFAFA] hover:border-[#52525B] disabled:opacity-40 disabled:cursor-not-allowed flex items-center gap-1.5 cursor-pointer"
-        >
-          <Download className="w-3.5 h-3.5" />
-          Export Forensic JSON Report
-        </button>
+        <div className="flex items-center gap-2">
+          {onPersonIngest && rawMessages.length > 0 && (
+            <button
+              type="button"
+              onClick={handleSaveToPeoples}
+              className="px-2.5 py-1.5 text-xs font-mono border border-[#10B981]/40 bg-[#10B981]/10 text-[#10B981] hover:bg-[#10B981]/20 flex items-center gap-1.5 cursor-pointer"
+            >
+              <UserPlus className="w-3.5 h-3.5" />
+              {savedNotice ? 'Saved to Peoples' : 'Save to Peoples'}
+            </button>
+          )}
+          <button
+            type="button"
+            disabled={rawMessages.length === 0}
+            onClick={handleExportReport}
+            className="px-3 py-1.5 text-xs font-mono border border-[#27272A] bg-[#18181B] text-[#FAFAFA] hover:border-[#52525B] disabled:opacity-40 disabled:cursor-not-allowed flex items-center gap-1.5 cursor-pointer"
+          >
+            <Download className="w-3.5 h-3.5" />
+            Export JSON
+          </button>
+        </div>
       </div>
 
       {/* Main Split */}
@@ -418,11 +352,11 @@ export default function ChatAuditor() {
               >
                 <FileText className="w-7 h-7 text-[#52525B] mb-3" />
                 <div className="text-xs font-mono uppercase tracking-wider text-[#FAFAFA]">
-                  Drop WhatsApp (.txt) or Telegram (.json) Export
+                  Drop WhatsApp (.txt), Viber (.csv), or Messenger / IG / Telegram (.json)
                 </div>
                 <p className="text-xs text-[#52525B] mt-2 max-w-md font-mono">
-                  Supports [DD/MM/YY, HH:MM] Name: Message, DD/MM/YYYY, HH:MM - Name: Message, and
-                  Telegram Desktop result.json exports. 100% parsed in local memory.
+                  Supports WhatsApp TXT, Meta Messenger/Instagram JSON (Mojibake decoded), Telegram
+                  JSON, Viber CSV exports, and pasted transcripts. 100% parsed in local memory.
                 </p>
                 <button
                   type="button"
@@ -470,7 +404,10 @@ export default function ChatAuditor() {
                           }}
                           className="text-left flex-1 truncate text-[#FAFAFA] cursor-pointer"
                         >
-                          {v.fileName} <span className="text-[#52525B]">({v.messages.length} msgs · {v.formatLabel})</span>
+                          {v.fileName}{' '}
+                          <span className="text-[#52525B]">
+                            ({v.messages.length} msgs · {v.formatLabel})
+                          </span>
                         </button>
                         <button
                           type="button"

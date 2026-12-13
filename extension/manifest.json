@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "LureLens Passive Guard",
   "version": "1.0.0",
-  "description": "100% local-first, zero-cloud behavioral forensics guard for WhatsApp Web, Messenger, Instagram, Telegram, and Discord with live Desktop bridge.",
+  "description": "100% local-first, zero-cloud behavioral forensics guard for WhatsApp Web, Messenger, Instagram, Telegram, and Discord with live Desktop & Web bridge.",
   "icons": {
     "16": "icons/icon16.png",
     "48": "icons/icon48.png",
@@ -39,6 +39,17 @@
       "js": [
         "engine-bundle.js",
         "content.js"
+      ],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://lurelens-delta.vercel.app/*",
+        "http://localhost/*",
+        "http://127.0.0.1/*"
+      ],
+      "js": [
+        "workbench-bridge.js"
       ],
       "run_at": "document_idle"
     }

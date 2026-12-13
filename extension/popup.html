@@ -39,6 +39,8 @@
       .risk-MEDIUM { color: #F59E0B; }
       .risk-HIGH { color: #EF4444; }
       .meta { color: #52525B; font-size: 10px; }
+      .clear-btn { background: transparent; border: 1px solid #27272A; color: #A1A1AA; font-family: inherit; font-size: 9px; padding: 2px 6px; cursor: pointer; }
+      .clear-btn:hover { border-color: #EF4444; color: #EF4444; }
       .empty { color: #52525B; text-align: center; padding: 24px 8px; border: 1px dashed #27272A; }
     </style>
   </head>
@@ -52,7 +54,10 @@
     </div>
     <div class="status">
       <span id="desktop-status">Desktop .exe: Checking...</span>
-      <span id="thread-count">0 Threads</span>
+      <span style="display:flex;align-items:center;gap:6px;">
+        <span id="thread-count">0 Threads</span>
+        <button class="clear-btn" id="clear-btn" type="button">CLEAR</button>
+      </span>
     </div>
     <div class="list" id="thread-list">
       <div class="empty">Open WhatsApp Web, Messenger, Instagram, Telegram, or Discord to monitor threads locally.</div>

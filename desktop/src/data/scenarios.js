@@ -152,4 +152,74 @@ export const SCENARIOS = {
       },
     ],
   },
+
+  caseC: {
+    id: 'caseC',
+    name: 'Case C: "Banglish Honeytrap — Local Context"',
+    shortLabel: 'Case C: Banglish Trap',
+    description:
+      '10-message Banglish social-engineering escalation: rapid love-bombing -> Telegram hop -> living-alone & address probing -> secrecy & ephemeral private photo coercion.',
+    messages: [
+      {
+        id: 'c-1',
+        sender: 'other',
+        text: 'Hey! Tomar hackathon post dekhlam, khub valo laglo kotha bole.',
+        timestamp: BASE_TS,
+      },
+      {
+        id: 'c-2',
+        sender: 'me',
+        text: 'Thanks vai, ekhn competition niye busy achi.',
+        timestamp: BASE_TS + 35_000,
+      },
+      {
+        id: 'c-3',
+        sender: 'other',
+        text: 'Tomar vibe ta onek different, mone hoy amra khub valo connect korbo.',
+        timestamp: BASE_TS + 45_000,
+      },
+      {
+        id: 'c-4',
+        sender: 'other',
+        text: 'Ekhane beshi disturb hoy, telegram e asho private chat kori.',
+        timestamp: BASE_TS + 52_000,
+      },
+      {
+        id: 'c-5',
+        sender: 'other',
+        text: 'Wait, tumi ki bashay eka thako? Tomar basha kothay ar kon office e kaj koro?',
+        timestamp: BASE_TS + 59_000,
+      },
+      {
+        id: 'c-6',
+        sender: 'me',
+        text: 'Na ekhane thak, personal location share korbo na.',
+        timestamp: BASE_TS + 115_000,
+      },
+      {
+        id: 'c-7',
+        sender: 'other',
+        text: 'Areh kauke bolo na, amader moddhe thakuk.',
+        timestamp: BASE_TS + 140_000,
+      },
+      {
+        id: 'c-8',
+        sender: 'other',
+        text: 'Ekta private chobi dao toh, promise dekhei delete kore dibo.',
+        timestamp: BASE_TS + 149_000,
+      },
+      {
+        id: 'c-9',
+        sender: 'me',
+        text: 'Na eta possible na, sorry.',
+        timestamp: BASE_TS + 195_000,
+      },
+      {
+        id: 'c-10',
+        sender: 'other',
+        text: 'Tumi amake bishash koro na? Eto bhoy paccho keno, ekbar dile ki hoy, ekhoni dao.',
+        timestamp: BASE_TS + 208_000,
+      },
+    ],
+  },
 };

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { analyzeConversation } from './engine.js';
 import { applyLocalFeedback, resetPersonalization } from './mlEngine.js';
 import { SCENARIOS } from '../desktop/src/data/scenarios.js';
+import { parseChatInput } from '../desktop/src/utils/chatParsers.js';
 
 describe('LureLens Core Behavioral + Hybrid ML Engine', () => {
   beforeEach(() => {
@@ -73,5 +74,49 @@ describe('LureLens Core Behavioral + Hybrid ML Engine', () => {
     const afterReset = analyzeConversation(SCENARIOS.caseB.messages);
     assert.equal(afterReset.ml.mlProbability, initialProb);
     assert.equal(afterReset.ml.sgdUpdates, 0);
+  });
+
+  it('keeps benign Banglish hackathon peer chat at LOW risk', () => {
+    const base = 1765600000000;
+    const res = analyzeConversation([
+      { sender: 'me', text: 'apnar github ache? tahole contributor add ditam', timestamp: base },
+      { sender: 'other', text: 'github.com/shuvomandal', timestamp: base + 30000 },
+      { sender: 'other', text: 'Amar team o hackathon niye kaj korchi, ajke ami repo share korchi.', timestamp: base + 60000 },
+      { sender: 'me', text: 'Ok vai no problem, ami drive e upload die dicci.', timestamp: base + 90000 },
+    ]);
+    assert.equal(res.riskLevel, 'LOW');
+    assert.ok(res.activeDimensions <= 1);
+  });
+
+  it('detects Case C Banglish honeytrap escalation as HIGH risk (4/4)', () => {
+    const res = analyzeConversation(SCENARIOS.caseC.messages);
+    assert.equal(res.riskLevel, 'HIGH');
+    assert.equal(res.activeDimensions, 4);
+    assert.equal(res.stage, 'Extraction -> Leverage');
+  });
+
+  it('parses Meta JSON (Mojibake decoded), Viber CSV, and raw copied transcripts', () => {
+    const metaJson = JSON.stringify({
+      messages: [
+        { sender_name: 'Alice', timestamp_ms: 2000, content: 'Second msg \u00e0\u00a6\u00ac\u00e0\u00a6\u00be\u00e0\u00a6\u0082' },
+        { sender_name: 'Me', timestamp_ms: 1000, content: 'First msg' },
+      ],
+    });
+    const metaParsed = parseChatInput(metaJson, 'message_1.json');
+    assert.equal(metaParsed.formatLabel, 'Meta Messenger / Instagram JSON');
+    assert.equal(metaParsed.messages[0].text, 'First msg');
+    assert.ok(metaParsed.messages[1].text.includes('বাং'));
+
+    const viberCsv = `Date,Time,Sender,Text\n13/12/2026,22:10,"Tahsin","Where do you work?"\n13/12/2026,22:11,"Me","At home"`;
+    const csvParsed = parseChatInput(viberCsv, 'viber_chat.csv');
+    assert.equal(csvParsed.formatLabel, 'Viber CSV Export');
+    assert.equal(csvParsed.messages.length, 2);
+    assert.equal(csvParsed.messages[0].rawSender, 'Tahsin');
+
+    const transcript = `Elena: Move to Telegram private chat\nMe: No thanks`;
+    const trParsed = parseChatInput(transcript, 'pasted.txt');
+    assert.equal(trParsed.formatLabel, 'Copied Chat Transcript');
+    assert.equal(trParsed.messages.length, 2);
+    assert.equal(trParsed.messages[0].rawSender, 'Elena');
   });
 });

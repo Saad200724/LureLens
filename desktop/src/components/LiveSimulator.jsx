@@ -134,6 +134,19 @@ export default function LiveSimulator() {
 
           <button
             type="button"
+            onClick={() => startScenario('caseC')}
+            className={`px-3 py-1.5 text-xs font-medium border transition-colors flex items-center gap-1.5 cursor-pointer ${
+              activeScenario === 'caseC'
+                ? 'bg-[#18181B] border-[#F59E0B]/60 text-[#FAFAFA]'
+                : 'bg-[#09090B] border-[#27272A] text-[#A1A1AA] hover:text-[#FAFAFA] hover:border-[#3F3F46]'
+            }`}
+          >
+            <Play className="w-3 h-3 text-[#F59E0B]" />
+            Case C: Banglish Trap
+          </button>
+
+          <button
+            type="button"
             onClick={handleReset}
             className="px-2.5 py-1.5 text-xs font-mono border border-[#27272A] bg-[#09090B] text-[#A1A1AA] hover:text-[#FAFAFA] flex items-center gap-1.5 cursor-pointer"
           >

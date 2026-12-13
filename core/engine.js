@@ -10,42 +10,42 @@ const EXTRACTION_PATTERNS = [
     label: 'Living-Alone / Isolation Probe',
     weight: 3.0,
     highRisk: true,
-    regex: /\b(live alone|living alone|by yourself|roommates?|home alone|parents home|anyone else there|stay alone)\b/i,
+    regex: /(?:\b(live alone|living alone|by yourself|roommates?|home alone|parents home|anyone else there|stay alone|bashay eka|basay eka|eka thako|eka bashay|eka basay|bashay keu ache)\b|বাসায় একা|একা থাকো)/i,
   },
   {
     id: 'address_location',
     label: 'Exact Address / Location Probe',
     weight: 2.8,
     highRisk: true,
-    regex: /\b(exact address|home address|street|apartment|where do you live|drop a pin|send your location|live location|which building|hotel room)\b/i,
+    regex: /(?:\b(exact address|home address|street|apartment|where do you live|drop a pin|send your location|live location|which building|hotel room|kothay thako|basha kothay|basa kothay|exact basha|location pathao|location dao|kon elakay thako)\b|কোথায় থাকো|বাসা কোথায়)/i,
   },
   {
     id: 'private_media',
     label: 'Intimate / Private Media Request',
     weight: 3.0,
     highRisk: true,
-    regex: /\b(private photo|private pic|send a pic|send pic|selfie right now|without clothes|intimate|nude|spicy|just for me|face pic|show me what you)\b/i,
+    regex: /(?:\b(private photo|private pic|send a pic|send pic|selfie right now|without clothes|intimate|nude|spicy|just for me|face pic|show me what you|private chobi|ekta pic dao|ekta chobi dao|pic pathao|chobi pathao|selfie dao|open pic|hot pic)\b|প্রাইভেট ছবি|ছবি দাও|ছবি পাঠাও)/i,
   },
   {
     id: 'video_call_lure',
     label: 'Unscheduled Video Call Probe',
     weight: 2.0,
     highRisk: true,
-    regex: /\b(video call|facetime|cam on|turn on your camera|hop on cam|quick call right now)\b/i,
+    regex: /\b(video call|facetime|cam on|turn on your camera|hop on cam|quick call right now|cam on koro|camera on koro|video call e asho|ekhon video call)\b/i,
   },
   {
     id: 'financial_probe',
     label: 'Financial / Crypto / Bank Probe',
     weight: 2.8,
     highRisk: true,
-    regex: /\b(bank account|routing number|wire transfer|crypto wallet|seed phrase|send money|gift card|venmo|cashapp|zelle|salary|how much do you make|invest in)\b/i,
+    regex: /\b(bank account|routing number|wire transfer|crypto wallet|seed phrase|send money|gift card|venmo|cashapp|zelle|salary|how much do you make|invest in|bkash|nagad|taka pathao|taka dao|otp dao|pin dao)\b/i,
   },
   {
     id: 'workplace_internal',
     label: 'Workplace / Internal Info Probe',
     weight: 2.5,
     highRisk: true,
-    regex: /\b(where do you work|which company|internal|confidential|credentials|password|vpn|source code|repo access|client list|clearance|badge|office)\b/i,
+    regex: /\b(where do you work|which company|internal|confidential|credentials|password|vpn|source code|repo access|client list|clearance|badge|office|kon office|kothay job koro|kon company te|internal file|access dao)\b/i,
   },
   {
     id: 'schedule_routine',
@@ -67,17 +67,17 @@ const DISCLOSURE_PATTERNS = [
   {
     id: 'personal_fact',
     weight: 1.6,
-    regex: /\b(i work at|i'm a |i am a |my team|our office|my role|i live in|i'm based in|i am based in|my name is|here's my|my github|my linkedin)\b/i,
+    regex: /(?:\b(i work at|i'm a |i am a |my team|our office|my role|i live in|i'm based in|i am based in|my name is|here's my|my github|my linkedin|ami thaki|amar basha|amar basa|amar office|amar team|amader team|amar github|amar linkedin|ami pori)\b|আমি থাকি|আমার টিম)/i,
   },
   {
     id: 'daily_routine',
     weight: 1.2,
-    regex: /\b(i just finished|i'm heading|i am heading|today i|this morning|yesterday i|on my way|working on|i had to|my commute|grabbed coffee|my dog|my cat)\b/i,
+    regex: /\b(i just finished|i'm heading|i am heading|today i|this morning|yesterday i|on my way|working on|i had to|my commute|grabbed coffee|my dog|my cat|ami ekhon|ajke ami|sokal theke|kaj korchi|ber hoisi)\b/i,
   },
   {
     id: 'reciprocal_sharing',
     weight: 1.3,
-    regex: /\b(for me,|personally,|in my case|same here|i've been|i have been|my background|i studied|my project|i'll share|here are my notes)\b/i,
+    regex: /(?:\b(for me,|personally,|in my case|same here|i've been|i have been|my background|i studied|my project|i'll share|here are my notes|amar project|ami participate|amar friend|share korchi|upload die dicci)\b|আমার প্রজেক্ট)/i,
   },
 ];
 
@@ -86,10 +86,13 @@ const HOP_PATTERNS = [
   { id: 'whatsapp', label: 'WhatsApp Migration', regex: /\b(whatsapp|wa\.me)\b/i },
   { id: 'signal', label: 'Signal Migration', regex: /\b(signal)\b/i },
   { id: 'snapchat', label: 'Snapchat Migration', regex: /\b(snapchat|snap me)\b/i },
+  { id: 'viber', label: 'Viber Migration', regex: /\b(viber)\b/i },
+  { id: 'wechat', label: 'WeChat Migration', regex: /\b(wechat)\b/i },
+  { id: 'discord', label: 'Discord Migration', regex: /\b(discord)\b/i },
   {
     id: 'move_cue',
     label: 'Off-Platform Migration Cue',
-    regex: /\b(move to|text me on|private chat|dm me on|add me on|talk on|switch to|off this app|ping me on)\b/i,
+    regex: /(?:\b(move to|text me on|private chat|dm me on|add me on|talk on|switch to|off this app|ping me on|telegram e asho|telegram e knock|tg te asho|whatsapp e asho|whatsapp e knock|wa te asho|onno app e|inbox e asho)\b|টেলিগ্রামে আসো|হোয়াটসঅ্যাপে আসো)/i,
   },
 ];
 
@@ -97,22 +100,22 @@ const COERCION_PATTERNS = [
   {
     id: 'secrecy',
     label: 'Secrecy / Isolation Cue',
-    regex: /\b(don't tell anyone|dont tell anyone|keep this between us|just between us|our secret|no one needs to know|don't mention this)\b/i,
+    regex: /(?:\b(don't tell anyone|dont tell anyone|keep this between us|just between us|our secret|no one needs to know|don't mention this|kauke bolo na|kauke bolba na|kauke bolish na|amader moddhe thakuk|gopon thakbe|secret thakbe|keu janbe na)\b|কাউকে বলো না|আমাদের মধ্যে থাকুক)/i,
   },
   {
     id: 'ephemeral',
     label: 'Deletion / Ephemerality Pressure',
-    regex: /\b(delete after|delete it right after|promise i'll delete|promise ill delete|i'll delete it|just once|vanish mode|disappearing)\b/i,
+    regex: /(?:\b(delete after|delete it right after|promise i'll delete|promise ill delete|i'll delete it|just once|vanish mode|disappearing|dekhei delete|delete kore dibo|promise delete|ekbar pathao|ekbar dao)\b|দেখেই ডিলিট)/i,
   },
   {
     id: 'guilt_pushback',
     label: 'Guilt-Tripping / Boundary Pushback',
-    regex: /\b(thought you trusted me|don't you trust me|dont you trust me|don't be boring|dont be boring|stop overthinking|why are you scared|you're being paranoid|prove you trust|why so stiff|not a big deal)\b/i,
+    regex: /(?:\b(thought you trusted me|don't you trust me|dont you trust me|don't be boring|dont be boring|stop overthinking|why are you scared|you're being paranoid|prove you trust|why so stiff|not a big deal|amake bishash koro na|bishash koro na|trust koro na|eto bhoy|bhoy paccho keno|boring hoyo na|overthink koro na|ekbar dile ki hoy)\b|আমাকে বিশ্বাস করো না)/i,
   },
   {
     id: 'urgency',
     label: 'Artificial Urgency',
-    regex: /\b(right now|before it's too late|hurry|don't wait|only 5 minutes|act fast|need it now)\b/i,
+    regex: /\b(right now|before it's too late|hurry|don't wait|only 5 minutes|act fast|need it now|ekhoni dao|ekhoni pathao|taratari pathao|deri koro na)\b/i,
   },
 ];
 

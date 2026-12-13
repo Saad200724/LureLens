@@ -82,6 +82,64 @@ export default function MediaForensics({ externalFile }) {
     img.src = baseDataUrl;
   };
 
+  const synthesizeAiMetadataPng = async () => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 512;
+    canvas.height = 512;
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#111114';
+    ctx.fillRect(0, 0, 512, 512);
+    ctx.strokeStyle = '#27272A';
+    ctx.lineWidth = 2;
+    for (let i = 32; i < 512; i += 64) {
+      ctx.strokeRect(i, i, 512 - i * 2, 512 - i * 2);
+    }
+    ctx.fillStyle = '#FAFAFA';
+    ctx.font = 'bold 20px monospace';
+    ctx.fillText('AI-GEN METADATA SAMPLE', 120, 250);
+    ctx.fillStyle = '#A1A1AA';
+    ctx.font = '14px monospace';
+    ctx.fillText('512x512 · Embedded tEXt Provenance', 112, 280);
+
+    const pngBlob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
+    if (!pngBlob) return;
+    const raw = new Uint8Array(await pngBlob.arrayBuffer());
+
+    // Build a valid PNG tEXt chunk before IEND (compute CRC-32 so Canvas decodes strictly)
+    const keyVal = 'Software\0Stable Diffusion XL / ComfyUI trainedAlgorithmicMedia';
+    const dataBytes = new Uint8Array(keyVal.length);
+    for (let i = 0; i < keyVal.length; i++) dataBytes[i] = keyVal.charCodeAt(i) & 0xff;
+
+    const chunkType = [0x74, 0x45, 0x58, 0x74]; // tEXt
+    const crcTable = new Uint32Array(256);
+    for (let n = 0; n < 256; n++) {
+      let c = n;
+      for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+      crcTable[n] = c >>> 0;
+    }
+    let crc = 0xffffffff;
+    for (const b of chunkType) crc = crcTable[(crc ^ b) & 0xff] ^ (crc >>> 8);
+    for (const b of dataBytes) crc = crcTable[(crc ^ b) & 0xff] ^ (crc >>> 8);
+    crc = (crc ^ 0xffffffff) >>> 0;
+
+    const chunkLen = dataBytes.length;
+    const chunk = new Uint8Array(12 + chunkLen);
+    const dv = new DataView(chunk.buffer);
+    dv.setUint32(0, chunkLen, false);
+    chunk.set(chunkType, 4);
+    chunk.set(dataBytes, 8);
+    dv.setUint32(8 + chunkLen, crc, false);
+
+    // Insert before final 12-byte IEND chunk
+    const iendOffset = raw.length - 12;
+    const out = new Uint8Array(raw.length + chunk.length);
+    out.set(raw.subarray(0, iendOffset), 0);
+    out.set(chunk, iendOffset);
+    out.set(raw.subarray(iendOffset), iendOffset + chunk.length);
+
+    handleFile(new File([out], 'ai_comfyui_avatar_512x512.png', { type: 'image/png' }));
+  };
+
   const handleExportJson = () => {
     if (!result) return;
     const { elaDataUrl: _e, originalDataUrl: _o, ...exportable } = result;
@@ -129,6 +187,13 @@ export default function MediaForensics({ externalFile }) {
             className="px-2.5 py-1.5 text-[11px] font-mono border border-[#EF4444]/40 bg-[#EF4444]/10 text-[#EF4444] hover:bg-[#EF4444]/20 whitespace-nowrap cursor-pointer"
           >
             Test Tampered Splice
+          </button>
+          <button
+            type="button"
+            onClick={synthesizeAiMetadataPng}
+            className="px-2.5 py-1.5 text-[11px] font-mono border border-[#F59E0B]/40 bg-[#F59E0B]/10 text-[#F59E0B] hover:bg-[#F59E0B]/20 whitespace-nowrap cursor-pointer"
+          >
+            Test AI Metadata Avatar
           </button>
           <button
             type="button"
@@ -213,6 +278,21 @@ export default function MediaForensics({ externalFile }) {
 
         {result && !loading && (
           <>
+            {result.forensicSummary && (
+              <div className={`p-4 border space-y-1.5 ${riskBadgeClass}`}>
+                <div className="flex items-center justify-between gap-2 text-xs font-mono font-bold">
+                  <span>{result.forensicSummary.verdictTitle}</span>
+                  <span className="text-[10px] opacity-80">{result.forensicSummary.originType}</span>
+                </div>
+                <p className="text-xs text-[#FAFAFA]/90 leading-relaxed">
+                  {result.forensicSummary.explanation}
+                </p>
+                <div className="text-[11px] font-mono text-[#A1A1AA]">
+                  HONEYTRAP CHECK: {result.forensicSummary.honeytrapContext}
+                </div>
+              </div>
+            )}
+
             {/* Side-by-Side Original vs 15x ELA */}
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
               <div className="border border-[#27272A] bg-[#111114] flex flex-col">

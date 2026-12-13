@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Activity, FileSearch, Image as ImageIcon, Usb, Users, ShieldAlert } from 'lucide-react';
 import LiveSimulator from './components/LiveSimulator.jsx';
 import ChatAuditor from './components/ChatAuditor.jsx';
@@ -27,12 +27,15 @@ export default function App() {
   const [peoples, setPeoples] = useState(() => loadPeoples());
   const [selectedPersonKey, setSelectedPersonKey] = useState('');
   const [alertModal, setAlertModal] = useState(null);
+  const [extConnected, setExtConnected] = useState(false);
   const snoozedUntilRef = useRef(new Map());
   const lastExtUpdatedRef = useRef(new Map());
 
-  const handlePersonIngest = ({ contact, platform, messages }) => {
+  const handlePersonIngest = useCallback(({ contact, platform, messages }, { silent = false } = {}) => {
     const { list, entry } = upsertPerson({ contact, platform, messages });
     setPeoples(list);
+
+    if (silent) return entry;
 
     const a = entry.analysis;
     const threatPct = Math.max(a.compositeScore || 0, Math.round((a.ml?.mlProbability || 0) * 100));
@@ -49,15 +52,16 @@ export default function App() {
         activeDimensions: a.activeDimensions,
       });
     }
-  };
+    return entry;
+  }, []);
 
   useEffect(() => {
     const extApi = typeof window !== 'undefined' ? window.lurelensExt : null;
-    if (!extApi) return;
 
     const syncList = (threads) => {
       if (!Array.isArray(threads)) return;
       threads.forEach((t) => {
+        if (!t || !t.key) return;
         const ts = Number(t.updatedAt) || 0;
         const prevTs = lastExtUpdatedRef.current.get(t.key) || 0;
         if (ts > prevTs) {
@@ -71,21 +75,61 @@ export default function App() {
       });
     };
 
-    extApi.getThreads().then(syncList);
-    const timer = setInterval(() => {
+    const handleBridgeMessage = (event) => {
+      if (event.source !== window || !event.data || typeof event.data !== 'object') return;
+      if (event.data.source === 'LURELENS_WORKBENCH_SYNC') {
+        setExtConnected(true);
+        syncList(event.data.threads || []);
+      }
+    };
+
+    window.addEventListener('message', handleBridgeMessage);
+    window.postMessage({ source: 'LURELENS_WORKBENCH_PING' }, window.location.origin);
+
+    let timer = null;
+    let unsub = null;
+
+    if (extApi) {
+      setExtConnected(true);
       extApi.getThreads().then(syncList);
-    }, 2500);
-    const unsub = extApi.onThreadsUpdated(syncList);
+      timer = setInterval(() => {
+        extApi.getThreads().then(syncList);
+      }, 2500);
+      unsub = extApi.onThreadsUpdated(syncList);
+    } else if (
+      window.location.hostname === 'localhost' ||
+      window.location.hostname === '127.0.0.1'
+    ) {
+      const pollLoopback = () => {
+        fetch('http://127.0.0.1:47291/threads')
+          .then((r) => (r.ok ? r.json() : null))
+          .then((list) => {
+            if (Array.isArray(list)) {
+              setExtConnected(true);
+              syncList(list);
+            }
+          })
+          .catch(() => {
+            // Loopback offline
+          });
+      };
+      pollLoopback();
+      timer = setInterval(pollLoopback, 3000);
+    }
+
     return () => {
-      clearInterval(timer);
+      window.removeEventListener('message', handleBridgeMessage);
+      if (timer) clearInterval(timer);
       unsub?.();
     };
-  }, []);
+  }, [handlePersonIngest]);
 
   const handleOpenInMediaForensics = (file) => {
     setPulledMediaFile(file);
     setActiveTab('media');
   };
+
+  const highRiskCount = peoples.filter((p) => p.analysis?.riskLevel === 'HIGH').length;
 
   return (
     <div className="flex h-screen w-screen bg-[#09090B] text-[#FAFAFA] overflow-hidden">
@@ -119,14 +163,27 @@ export default function App() {
                   key={item.id}
                   type="button"
                   onClick={() => setActiveTab(item.id)}
-                  className={`w-full flex items-center gap-2.5 px-2.5 py-2 text-xs font-medium border transition-colors cursor-pointer text-left ${
+                  className={`w-full flex items-center justify-between gap-2 px-2.5 py-2 text-xs font-medium border transition-colors cursor-pointer text-left ${
                     isActive
                       ? 'bg-[#18181B] border-[#27272A] text-[#FAFAFA]'
                       : 'border-transparent text-[#A1A1AA] hover:text-[#FAFAFA] hover:bg-[#18181B]/50'
                   }`}
                 >
-                  <Icon className="w-3.5 h-3.5 shrink-0" />
-                  <span>{item.label}</span>
+                  <span className="flex items-center gap-2.5 min-w-0">
+                    <Icon className="w-3.5 h-3.5 shrink-0" />
+                    <span className="truncate">{item.label}</span>
+                  </span>
+                  {item.id === 'peoples' && peoples.length > 0 && (
+                    <span
+                      className={`px-1.5 py-0.5 text-[9px] font-mono border shrink-0 ${
+                        highRiskCount > 0
+                          ? 'border-[#EF4444]/60 bg-[#EF4444]/15 text-[#EF4444]'
+                          : 'border-[#27272A] bg-[#09090B] text-[#A1A1AA]'
+                      }`}
+                    >
+                      {peoples.length}
+                    </span>
+                  )}
                 </button>
               );
             })}
@@ -145,6 +202,12 @@ export default function App() {
             AIR-GAPPED ENGINE
             <br />
             NO TELEMETRY · NO LLM
+            {(extConnected || Boolean(window.lurelensExt)) && (
+              <>
+                <br />
+                <span className="text-[#10B981]">CHROME / IPC SYNC: LIVE</span>
+              </>
+            )}
           </div>
         </div>
       </aside>
@@ -152,7 +215,7 @@ export default function App() {
       {/* Main Content Area */}
       <main className="flex-1 min-w-0 min-h-0 flex flex-col">
         {activeTab === 'simulator' && <LiveSimulator />}
-        {activeTab === 'auditor' && <ChatAuditor />}
+        {activeTab === 'auditor' && <ChatAuditor onPersonIngest={handlePersonIngest} />}
         {activeTab === 'media' && <MediaForensics externalFile={pulledMediaFile} />}
         {activeTab === 'usb' && (
           <UsbBridge
@@ -165,15 +228,21 @@ export default function App() {
             peoples={peoples}
             selectedKey={selectedPersonKey}
             onSelectKey={setSelectedPersonKey}
+            onPersonIngest={handlePersonIngest}
             onDeletePerson={(k) => {
               const target = peoples.find((p) => p.key === k);
               if (target) {
                 window.lurelensExt?.removeThread(target.contact);
+                window.postMessage(
+                  { source: 'LURELENS_WORKBENCH_REMOVE', contact: target.contact, key: k },
+                  window.location.origin
+                );
               }
               setPeoples(removePerson(k));
             }}
             onClearAll={() => {
               window.lurelensExt?.clearThreads();
+              window.postMessage({ source: 'LURELENS_WORKBENCH_CLEAR' }, window.location.origin);
               lastExtUpdatedRef.current.clear();
               setPeoples(clearAllPeoples());
             }}
