@@ -34,7 +34,7 @@ const SIMULATED_USB_NOTIFICATIONS = [
   },
 ];
 
-export default function UsbBridge({ onOpenInMediaForensics }) {
+export default function UsbBridge({ onOpenInMediaForensics, onPersonIngest }) {
   const adbApi = typeof window !== 'undefined' ? window.lurelensAdb : null;
 
   const [scanning, setScanning] = useState(false);
@@ -105,6 +105,15 @@ export default function UsbBridge({ onOpenInMediaForensics }) {
       });
       if (pulled.length > 0 && !selectedContactKey) {
         setSelectedContactKey(`${pulled[0].contact}::${pulled[0].packageName}`);
+      }
+      if (pulled.length > 0 && onPersonIngest) {
+        const grouped = new Map();
+        for (const n of pulled) {
+          const k = `${n.contact}::${n.packageName}`;
+          if (!grouped.has(k)) grouped.set(k, { contact: n.contact, platform: n.packageName, messages: [] });
+          grouped.get(k).messages.push({ id: n.id, sender: 'other', text: n.text, timestamp: n.timestamp });
+        }
+        grouped.forEach((g) => onPersonIngest(g));
       }
       if (pulled.length === 0) {
         setError('No active messaging notifications currently in status bar.');

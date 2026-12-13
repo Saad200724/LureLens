@@ -16,6 +16,7 @@ const MONITORED_PACKAGES = new Set([
   'org.thoughtcrime.securesms',
   'com.discord',
   'com.snapchat.android',
+  'com.tencent.mm',
   'com.google.android.apps.messaging',
 ]);
 

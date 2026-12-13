@@ -1,20 +1,74 @@
-import React, { useState } from 'react';
-import { Activity, FileSearch, Image as ImageIcon, Usb } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import { Activity, FileSearch, Image as ImageIcon, Usb, Users, ShieldAlert } from 'lucide-react';
 import LiveSimulator from './components/LiveSimulator.jsx';
 import ChatAuditor from './components/ChatAuditor.jsx';
 import MediaForensics from './components/MediaForensics.jsx';
 import UsbBridge from './components/UsbBridge.jsx';
+import Peoples from './components/Peoples.jsx';
+import {
+  loadPeoples,
+  upsertPerson,
+  removePerson,
+  clearAllPeoples,
+  playForensicAlertChime,
+} from './utils/peoplesStore.js';
 
 const NAV_ITEMS = [
   { id: 'auditor', label: 'Chat Export Auditor', icon: FileSearch },
   { id: 'media', label: 'Media Forensics', icon: ImageIcon },
   { id: 'usb', label: 'USB Mobile Bridge', icon: Usb },
   { id: 'simulator', label: 'Validation Lab', icon: Activity },
+  { id: 'peoples', label: 'Peoples', icon: Users },
 ];
 
 export default function App() {
   const [activeTab, setActiveTab] = useState('auditor');
   const [pulledMediaFile, setPulledMediaFile] = useState(null);
+  const [peoples, setPeoples] = useState(() => loadPeoples());
+  const [selectedPersonKey, setSelectedPersonKey] = useState('');
+  const [alertModal, setAlertModal] = useState(null);
+  const snoozedUntilRef = useRef(new Map());
+
+  const handlePersonIngest = ({ contact, platform, messages }) => {
+    const { list, entry } = upsertPerson({ contact, platform, messages });
+    setPeoples(list);
+
+    const a = entry.analysis;
+    const threatPct = Math.max(a.compositeScore || 0, Math.round((a.ml?.mlProbability || 0) * 100));
+    const snoozedUntil = snoozedUntilRef.current.get(entry.key) || 0;
+
+    if (threatPct >= 80 && Date.now() > snoozedUntil) {
+      playForensicAlertChime();
+      setAlertModal({
+        key: entry.key,
+        contact: entry.contact,
+        platform: entry.platform,
+        threatPct,
+        stage: a.stage,
+        activeDimensions: a.activeDimensions,
+      });
+    }
+  };
+
+  useEffect(() => {
+    const extApi = typeof window !== 'undefined' ? window.lurelensExt : null;
+    if (!extApi) return;
+
+    const syncList = (threads) => {
+      if (!Array.isArray(threads)) return;
+      threads.forEach((t) => {
+        handlePersonIngest({
+          contact: t.contact || t.host,
+          platform: t.host,
+          messages: t.messages || [],
+        });
+      });
+    };
+
+    extApi.getThreads().then(syncList);
+    const unsub = extApi.onThreadsUpdated(syncList);
+    return () => unsub?.();
+  }, []);
 
   const handleOpenInMediaForensics = (file) => {
     setPulledMediaFile(file);
@@ -89,9 +143,70 @@ export default function App() {
         {activeTab === 'auditor' && <ChatAuditor />}
         {activeTab === 'media' && <MediaForensics externalFile={pulledMediaFile} />}
         {activeTab === 'usb' && (
-          <UsbBridge onOpenInMediaForensics={handleOpenInMediaForensics} />
+          <UsbBridge
+            onOpenInMediaForensics={handleOpenInMediaForensics}
+            onPersonIngest={handlePersonIngest}
+          />
+        )}
+        {activeTab === 'peoples' && (
+          <Peoples
+            peoples={peoples}
+            selectedKey={selectedPersonKey}
+            onSelectKey={setSelectedPersonKey}
+            onDeletePerson={(k) => setPeoples(removePerson(k))}
+            onClearAll={() => setPeoples(clearAllPeoples())}
+          />
         )}
       </main>
+
+      {/* >= 80% Threat Alert Modal */}
+      {alertModal && (
+        <div className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4">
+          <div className="w-full max-w-md border border-[#EF4444] bg-[#111114] p-5 space-y-4">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2 text-[#EF4444] font-mono text-xs font-bold">
+                <ShieldAlert className="w-4 h-4" />
+                HIGH MANIPULATION ALERT ({alertModal.threatPct}%)
+              </div>
+              <span className="text-[10px] font-mono text-[#A1A1AA]">{alertModal.platform}</span>
+            </div>
+
+            <div className="space-y-1.5">
+              <div className="text-sm font-semibold text-[#FAFAFA]">
+                {alertModal.contact} crossed {alertModal.activeDimensions}/4 risk axes
+              </div>
+              <p className="text-xs text-[#A1A1AA] leading-relaxed">
+                Stage: <span className="text-[#FAFAFA]">{alertModal.stage}</span>. Do not move
+                off-platform, share private photos, or disclose personal/workplace details.
+              </p>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedPersonKey(alertModal.key);
+                  setActiveTab('peoples');
+                  setAlertModal(null);
+                }}
+                className="px-3 py-2 text-xs font-mono border border-[#EF4444]/60 bg-[#EF4444]/15 text-[#FAFAFA] hover:bg-[#EF4444]/25 cursor-pointer"
+              >
+                Inspect Evidence
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  snoozedUntilRef.current.set(alertModal.key, Date.now() + 3600_000);
+                  setAlertModal(null);
+                }}
+                className="px-3 py-2 text-xs font-mono border border-[#27272A] bg-[#09090B] text-[#A1A1AA] hover:text-[#FAFAFA] cursor-pointer"
+              >
+                Pause Alert (1h)
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

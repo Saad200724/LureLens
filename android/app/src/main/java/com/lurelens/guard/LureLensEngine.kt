@@ -143,6 +143,13 @@ object LureLensEngine {
     private val _contactsFlow = MutableStateFlow<List<ContactForensicState>>(emptyList())
     val contactsFlow: StateFlow<List<ContactForensicState>> = _contactsFlow.asStateFlow()
 
+    private val _activeAlertFlow = MutableStateFlow<ContactForensicState?>(null)
+    val activeAlertFlow: StateFlow<ContactForensicState?> = _activeAlertFlow.asStateFlow()
+
+    fun dismissAlert() {
+        _activeAlertFlow.value = null
+    }
+
     fun ensureLoaded(context: Context) {
         synchronized(lock) {
             if (loadedFromDisk) return
@@ -214,8 +221,12 @@ object LureLensEngine {
             publishStatesLocked()
         }
 
-        // Fire discreet local notification ONLY when crossing into HIGH risk (3/4 or 4/4)
-        if (previousRisk != RiskLevel.HIGH && currentState.riskLevel == RiskLevel.HIGH) {
+        // Fire local ring + alert notification & popup when crossing >=80% or HIGH risk
+        if (!currentState.isTrusted &&
+            ((previousRisk != RiskLevel.HIGH && currentState.riskLevel == RiskLevel.HIGH) ||
+                currentState.compositeScore >= 80)
+        ) {
+            _activeAlertFlow.value = currentState
             fireHighRiskNotification(context.applicationContext, currentState)
         }
 
@@ -414,7 +425,10 @@ object LureLensEngine {
     private fun publishStatesLocked() {
         val list = contactBuffers.map { (contact, buf) ->
             analyzeBuffer(contact, buf)
-        }.sortedByDescending { it.updatedAtMs }
+        }.sortedWith(
+            compareByDescending<ContactForensicState> { it.riskLevel.ordinal }
+                .thenByDescending { it.updatedAtMs }
+        ).take(100)
         _contactsFlow.value = list
     }
 
@@ -458,9 +472,10 @@ object LureLensEngine {
 
         val notification = NotificationCompat.Builder(context, ALERT_CHANNEL_ID)
             .setSmallIcon(android.R.drawable.stat_sys_warning)
-            .setContentTitle("LureLens: HIGH RISK (${state.activeDimensions}/4) — ${state.contact}")
+            .setContentTitle("LureLens: HIGH RISK (${state.compositeScore}%) — ${state.contact}")
             .setContentText("${state.stage} · Asymmetry ${state.asymmetryRatio} · ${state.lastTrigger ?: "Escalation detected"}")
             .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setDefaults(NotificationCompat.DEFAULT_ALL)
             .setAutoCancel(true)
             .build()
 

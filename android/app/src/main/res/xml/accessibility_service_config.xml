@@ -6,4 +6,4 @@
     android:canRetrieveWindowContent="true"
     android:description="@string/accessibility_service_description"
     android:notificationTimeout="450"
-    android:packageNames="com.whatsapp,com.whatsapp.w4b,com.facebook.orca,com.facebook.mlite,com.viber.voip,org.telegram.messenger,org.thunderdog.challegram,com.instagram.android,org.thoughtcrime.securesms,com.discord,com.snapchat.android,com.google.android.apps.messaging" />
+    android:packageNames="com.whatsapp,com.whatsapp.w4b,com.facebook.orca,com.facebook.mlite,com.viber.voip,org.telegram.messenger,org.thunderdog.challegram,com.instagram.android,org.thoughtcrime.securesms,com.discord,com.snapchat.android,com.tencent.mm,com.google.android.apps.messaging" />

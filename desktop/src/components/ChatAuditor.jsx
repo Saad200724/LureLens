@@ -149,12 +149,13 @@ export default function ChatAuditor() {
 
   const loadExtThread = (thread) => {
     setError(null);
-    setFileName(`${thread.contact} (${thread.host})`);
+    const contactLabel = thread.contact || thread.host || 'Contact';
+    setFileName(`${contactLabel} (${thread.host})`);
     setFormatLabel('Live Chrome Extension');
     setRawMessages(
       (thread.messages || []).map((m, idx) => ({
         id: m.id || `ext-${idx}`,
-        rawSender: m.sender === 'me' ? 'Me' : thread.contact,
+        rawSender: m.sender === 'me' ? 'Me' : contactLabel,
         text: m.text,
         timestamp: m.timestamp || Date.now(),
       }))

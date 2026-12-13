@@ -33,12 +33,14 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -168,6 +170,7 @@ fun LureLensWorkbenchScreen() {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val contacts by LureLensEngine.contactsFlow.collectAsState()
+    val activeAlert by LureLensEngine.activeAlertFlow.collectAsState()
     var listenerEnabled by remember { mutableStateOf(isNotificationListenerEnabled(context)) }
     var screenGuardEnabled by remember { mutableStateOf(isAccessibilityGuardEnabled(context)) }
     var activeTab by remember { mutableIntStateOf(0) } // 0 = GUARD, 1 = TEST LAB
@@ -397,6 +400,43 @@ fun LureLensWorkbenchScreen() {
                 TestLabTabContent(context = context)
             }
         }
+    }
+
+    activeAlert?.let { alert ->
+        AlertDialog(
+            onDismissRequest = { LureLensEngine.dismissAlert() },
+            containerColor = BgSurface,
+            titleContentColor = RiskHigh,
+            textContentColor = TextPrimary,
+            title = {
+                Text(
+                    text = "HIGH MANIPULATION ALERT (${alert.compositeScore}%)",
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Bold,
+                    fontFamily = FontFamily.Monospace
+                )
+            },
+            text = {
+                Text(
+                    text = "${alert.contact} triggered ${alert.activeDimensions}/4 behavioral risk axes (${alert.stage}). Do not move off-platform or share private media.",
+                    fontSize = 12.sp,
+                    color = TextSecondary
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    activeTab = 0
+                    LureLensEngine.dismissAlert()
+                }) {
+                    Text("INSPECT EVIDENCE", color = RiskHigh, fontFamily = FontFamily.Monospace)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { LureLensEngine.dismissAlert() }) {
+                    Text("ACKNOWLEDGE", color = TextSecondary, fontFamily = FontFamily.Monospace)
+                }
+            }
+        )
     }
 }
 

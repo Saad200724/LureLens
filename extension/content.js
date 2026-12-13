@@ -15,8 +15,14 @@
       const el = document.querySelector('.TopBar .peer-title, .chat-info .peer-title, .top .title');
       if (el && el.textContent.trim()) return el.textContent.trim();
     } else if (host.includes('messenger.com') || host.includes('facebook.com')) {
-      const el = document.querySelector('[role="main"] h1, [role="main"] [role="heading"] span');
-      if (el && el.textContent.trim()) return el.textContent.trim();
+      const el = document.querySelector('[role="main"] h1, [role="main"] [role="heading"] span, [role="main"] header span');
+      if (el && el.textContent.trim() && !/messenger/i.test(el.textContent.trim())) {
+        return el.textContent.trim();
+      }
+      if (document.title && document.title.includes('|')) {
+        const part = document.title.split('|')[0].trim();
+        if (part && !/messenger|facebook/i.test(part)) return part;
+      }
     } else if (host.includes('instagram.com')) {
       const el = document.querySelector('main header a, main [role="heading"]');
       if (el && el.textContent.trim()) return el.textContent.trim();
@@ -103,7 +109,7 @@
           id: `msg-dom-${idx}`,
           sender: isMe ? 'me' : 'other',
           text,
-          timestamp: idx * 30000,
+          timestamp: Date.now() - (nodes.length - idx) * 30000,
         });
       });
     } else if (host.includes('instagram.com')) {
