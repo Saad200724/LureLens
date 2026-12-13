@@ -93,6 +93,21 @@ private fun isNotificationListenerEnabled(context: Context): Boolean {
     return flat.split(":").any { it.equals(cn, ignoreCase = true) }
 }
 
+private fun isAccessibilityGuardEnabled(context: Context): Boolean {
+    val enabled = Settings.Secure.getInt(
+        context.contentResolver,
+        Settings.Secure.ACCESSIBILITY_ENABLED,
+        0
+    )
+    if (enabled != 1) return false
+    val flat = Settings.Secure.getString(
+        context.contentResolver,
+        Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
+    ) ?: return false
+    val cn = ComponentName(context, ScreenGuardAccessibilityService::class.java).flattenToString()
+    return flat.split(":").any { it.equals(cn, ignoreCase = true) }
+}
+
 private fun buildPlainSummary(state: ContactForensicState): String {
     if (state.isTrusted) {
         return "Marked as trusted contact. Alerts suppressed locally."
@@ -154,6 +169,7 @@ fun LureLensWorkbenchScreen() {
     val lifecycleOwner = LocalLifecycleOwner.current
     val contacts by LureLensEngine.contactsFlow.collectAsState()
     var listenerEnabled by remember { mutableStateOf(isNotificationListenerEnabled(context)) }
+    var screenGuardEnabled by remember { mutableStateOf(isAccessibilityGuardEnabled(context)) }
     var activeTab by remember { mutableIntStateOf(0) } // 0 = GUARD, 1 = TEST LAB
 
     val notifPermissionLauncher = rememberLauncherForActivityResult(
@@ -176,6 +192,7 @@ fun LureLensWorkbenchScreen() {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
                 listenerEnabled = isNotificationListenerEnabled(context)
+                screenGuardEnabled = isAccessibilityGuardEnabled(context)
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -303,7 +320,7 @@ fun LureLensWorkbenchScreen() {
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = if (listenerEnabled) "Monitoring WhatsApp, Messenger, Viber, Telegram & IG" else "Enable Notification Access to Guard Chats",
+                            text = if (listenerEnabled) "Notification Guard (Background)" else "Enable Notification Guard (Background)",
                             fontSize = 12.sp,
                             color = TextPrimary,
                             maxLines = 1,
@@ -314,6 +331,52 @@ fun LureLensWorkbenchScreen() {
                         Text(
                             text = if (listenerEnabled) "ACTIVE" else "SETUP",
                             color = if (listenerEnabled) RiskSafe else RiskWatchlist,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            fontFamily = FontFamily.Monospace
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(8.dp))
+
+                OutlinedButton(
+                    onClick = {
+                        context.startActivity(
+                            Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).apply {
+                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            }
+                        )
+                    },
+                    shape = RoundedCornerShape(2.dp),
+                    border = BorderStroke(
+                        1.dp,
+                        if (screenGuardEnabled) RiskSafe.copy(alpha = 0.45f) else RiskWatchlist.copy(alpha = 0.5f)
+                    ),
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        containerColor = BgCanvas,
+                        contentColor = TextPrimary
+                    ),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = if (screenGuardEnabled) "On-Screen Chat Guard (Foreground)" else "Enable On-Screen Guard (Works w/o Notifs)",
+                            fontSize = 12.sp,
+                            color = TextPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = if (screenGuardEnabled) "ACTIVE" else "SETUP",
+                            color = if (screenGuardEnabled) RiskSafe else RiskWatchlist,
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Bold,
                             fontFamily = FontFamily.Monospace

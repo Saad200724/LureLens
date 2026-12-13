@@ -1,4 +1,5 @@
 <resources>
     <string name="app_name">LureLens</string>
     <string name="service_name">LureLens Passive Guard</string>
+    <string name="accessibility_service_description">Reads visible chat messages on-screen in WhatsApp, Messenger, Viber, Telegram, and Instagram 100% offline so protection works even when notifications are dismissed.</string>
 </resources>
