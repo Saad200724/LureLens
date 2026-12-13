@@ -110,23 +110,25 @@
       });
     } else if (host.includes('messenger.com') || host.includes('facebook.com')) {
       const mainEl = document.querySelector('[role="main"]') || document.body;
-      const gridEl = mainEl.querySelector('[role="grid"]') || mainEl;
-      const boxRect = gridEl.getBoundingClientRect();
+      const msgList =
+        mainEl.querySelector('[aria-label^="Messages in conversation"]') ||
+        mainEl.querySelector('[role="grid"]') ||
+        mainEl;
+      const boxRect = msgList.getBoundingClientRect();
       const midX = boxRect.left + boxRect.width * 0.50;
-      const nodes = mainEl.querySelectorAll('[role="row"] [dir="auto"], [role="gridcell"] [dir="auto"]');
+      const nodes = msgList.querySelectorAll('[role="row"] [dir="auto"], [data-scope="messages_table"] [dir="auto"]');
       const seen = new Set();
+      const uiNoise = /^(Enter|Send|Message|Messages|Compose|You sent|Sent \d|Delivered|Seen|Active now|End-to-end encrypted|Profile|Mute|Search|Chat info|Customize chat|Media & files|Privacy & support|Audio call|Video call|Call back|Call again|\d{1,2}:\d{2}\s?(AM|PM)?)$/i;
+
       nodes.forEach((node, idx) => {
-        if (node.closest('[role="textbox"], [contenteditable="true"], header')) return;
+        if (node.closest('[role="textbox"], [contenteditable="true"], [role="complementary"], header')) return;
         const text = node.innerText ? node.innerText.trim() : '';
         if (!text || text.length < 2) return;
-        if (
-          /^(Enter|Send|Message|You sent|Sent \d|Active now|\d{1,2}:\d{2}\s?(AM|PM)?)$/i.test(text) ||
-          /end-to-end encryption|replied to you|learn more/i.test(text)
-        ) {
+        if (uiNoise.test(text) || /end-to-end encryption|replied to you|learn more|reacted .* to your message/i.test(text)) {
           return;
         }
         const rect = node.getBoundingClientRect();
-        if (rect.height === 0 || rect.top < boxRect.top + 20) return;
+        if (rect.height === 0 || rect.top < boxRect.top + 10 || rect.left > boxRect.right - 20) return;
         const dedupe = `${Math.round(rect.top)}:${text}`;
         if (seen.has(dedupe)) return;
         seen.add(dedupe);

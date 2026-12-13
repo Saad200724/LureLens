@@ -19,7 +19,7 @@ class ScreenGuardAccessibilityService : AccessibilityService() {
     private val seenMessages = ConcurrentHashMap<String, Long>()
 
     private val timeOrUiRegex = Regex(
-        """^(\d{1,2}:\d{2}(\s?[AP]M)?|today|yesterday|type a message|message|online|typing\.\.\.|last seen.*)$""",
+        """^(\d{1,2}:\d{2}(\s?[AP]M)?|today|yesterday|type a message|message|messages|compose|online|typing\.\.\.|last seen.*|end-to-end encrypted|profile|mute|search|chat info|customize chat|media & files|privacy & support|audio call|video call|call back|call again|delivered|seen.*)$""",
         RegexOption.IGNORE_CASE
     )
 

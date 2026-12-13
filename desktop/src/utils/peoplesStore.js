@@ -39,7 +39,7 @@ export function savePeoples(list) {
 const RISK_RANK = { HIGH: 3, MEDIUM: 2, LOW: 1 };
 
 export function upsertPerson({ contact, platform, messages }) {
-  const cleanContact = (contact || 'Unknown').trim();
+  const cleanContact = (contact || 'Unknown').replace(/^Conversation with\s+/i, '').trim();
   const cleanPlatform = normalizePlatform(platform);
   const key = `${cleanPlatform}::${cleanContact}`;
   const trimmedMsgs = (messages || []).slice(-50);
