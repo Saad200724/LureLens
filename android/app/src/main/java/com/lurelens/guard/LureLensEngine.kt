@@ -52,6 +52,7 @@ data class ContactForensicState(
     val coercionScore: Int,
     val messageCount: Int,
     val lastTrigger: String?,
+    val isTrusted: Boolean = false,
     val recentMessages: List<ForensicMessage> = emptyList(),
     val updatedAtMs: Long
 )
@@ -59,6 +60,7 @@ data class ContactForensicState(
 object LureLensEngine {
     private const val PREFS_NAME = "lurelens_forensic_store"
     private const val KEY_BUFFERS = "contact_buffers_v1"
+    private const val KEY_TRUSTED = "trusted_contacts_v1"
     private const val MAX_BUFFER_SIZE = 50
     private const val ALERT_CHANNEL_ID = "lurelens_high_risk_alerts"
 
@@ -135,6 +137,7 @@ object LureLensEngine {
     private val lock = Any()
     private val contactBuffers = LinkedHashMap<String, MutableList<ForensicMessage>>()
     private val lastRiskByContact = HashMap<String, RiskLevel>()
+    private val trustedContacts = HashSet<String>()
     private var loadedFromDisk = false
 
     private val _contactsFlow = MutableStateFlow<List<ContactForensicState>>(emptyList())
@@ -144,6 +147,8 @@ object LureLensEngine {
         synchronized(lock) {
             if (loadedFromDisk) return
             val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            trustedContacts.clear()
+            trustedContacts.addAll(prefs.getStringSet(KEY_TRUSTED, emptySet()) ?: emptySet())
             val raw = prefs.getString(KEY_BUFFERS, null)
             if (!raw.isNullOrBlank()) {
                 try {
@@ -215,6 +220,36 @@ object LureLensEngine {
         }
 
         return currentState
+    }
+
+    fun toggleTrusted(context: Context, contact: String) {
+        ensureLoaded(context)
+        synchronized(lock) {
+            if (trustedContacts.contains(contact)) {
+                trustedContacts.remove(contact)
+            } else {
+                trustedContacts.add(contact)
+            }
+            context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .edit()
+                .putStringSet(KEY_TRUSTED, trustedContacts.toSet())
+                .apply()
+            publishStatesLocked()
+        }
+    }
+
+    fun clearAll(context: Context) {
+        ensureLoaded(context)
+        synchronized(lock) {
+            contactBuffers.clear()
+            lastRiskByContact.clear()
+            trustedContacts.clear()
+            context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .edit()
+                .clear()
+                .apply()
+            publishStatesLocked()
+        }
     }
 
     fun clearContact(context: Context, contact: String) {
@@ -353,11 +388,15 @@ object LureLensEngine {
             else -> min(100, max(68, compositeScore))
         }
 
+        val isTrusted = trustedContacts.contains(contact)
+        val effectiveRisk = if (isTrusted) RiskLevel.LOW else riskLevel
+        val effectiveStage = if (isTrusted) "Trusted Contact" else stage
+
         return ContactForensicState(
             contact = contact,
-            riskLevel = riskLevel,
-            stage = stage,
-            compositeScore = compositeScore,
+            riskLevel = effectiveRisk,
+            stage = effectiveStage,
+            compositeScore = if (isTrusted) 0 else compositeScore,
             activeDimensions = activeDimensions,
             dimensionsMap = dimensions,
             asymmetryRatio = asymmetryRatio,
@@ -366,6 +405,7 @@ object LureLensEngine {
             coercionScore = coercionScore,
             messageCount = messages.size,
             lastTrigger = lastTrigger,
+            isTrusted = isTrusted,
             recentMessages = messages.takeLast(6).reversed(),
             updatedAtMs = messages.last().timestampMs
         )

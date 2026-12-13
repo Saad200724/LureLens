@@ -6,14 +6,14 @@ import MediaForensics from './components/MediaForensics.jsx';
 import UsbBridge from './components/UsbBridge.jsx';
 
 const NAV_ITEMS = [
-  { id: 'simulator', label: 'Live Simulator', icon: Activity },
   { id: 'auditor', label: 'Chat Export Auditor', icon: FileSearch },
   { id: 'media', label: 'Media Forensics', icon: ImageIcon },
   { id: 'usb', label: 'USB Mobile Bridge', icon: Usb },
+  { id: 'simulator', label: 'Validation Lab', icon: Activity },
 ];
 
 export default function App() {
-  const [activeTab, setActiveTab] = useState('simulator');
+  const [activeTab, setActiveTab] = useState('auditor');
   const [pulledMediaFile, setPulledMediaFile] = useState(null);
 
   const handleOpenInMediaForensics = (file) => {

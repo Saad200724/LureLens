@@ -140,11 +140,35 @@ function RiskSparkline({ timeline, strokeColor }) {
   );
 }
 
+function buildPlainSummary(analysis) {
+  const { metrics, dimensionsMap, activeDimensions, riskLevel } = analysis;
+  if (!metrics || metrics.totalMessages === 0) {
+    return 'Awaiting conversation input. All analysis runs locally in memory.';
+  }
+  const reasons = [];
+  if (dimensionsMap.D1_Asymmetry) reasons.push(`high extraction asymmetry (${metrics.asymmetryRatio}x)`);
+  if (dimensionsMap.D2_PlatformHop) reasons.push('off-platform migration lure');
+  if (dimensionsMap.D3_Coercion) reasons.push('secrecy or boundary-pushback pressure');
+  if (dimensionsMap.D4_ExtractionOrBurst) reasons.push('sensitive info probing or rapid burstiness');
+
+  if (riskLevel === 'HIGH') {
+    return `High Risk (${activeDimensions}/4 axes): ${reasons.join(', ')}. Do not move off-platform or share private media.`;
+  }
+  if (riskLevel === 'MEDIUM') {
+    return `Watchlist (${activeDimensions}/4 axes): ${reasons.join(', ')}. Monitor for escalation before sharing personal details.`;
+  }
+  if (reasons.length === 1) {
+    return `Safe / Symmetric (${activeDimensions}/4 axes): Only ${reasons[0]} observed with balanced reciprocal sharing.`;
+  }
+  return 'Safe / Symmetric: Balanced communication with zero manipulation or coercion signals.';
+}
+
 export default function TelemetryPanel({ analysis, onSgdUpdate }) {
   const style = RISK_STYLES[analysis.riskLevel] || RISK_STYLES.LOW;
   const activeStageIdx = Math.max(0, PIPELINE_STAGES.indexOf(analysis.stage));
   const ml = analysis.ml || { mlProbability: 0, attributions: [], featureSnapshot: null, sgdUpdates: 0 };
   const mlPct = (ml.mlProbability * 100).toFixed(1);
+  const plainSummary = buildPlainSummary(analysis);
 
   const handleFeedback = (label) => {
     if (!ml.featureSnapshot) return;
@@ -160,26 +184,31 @@ export default function TelemetryPanel({ analysis, onSgdUpdate }) {
   return (
     <div className="flex flex-col h-full bg-[#111114] border-l border-[#27272A] overflow-y-auto">
       {/* Header + Risk Verdict */}
-      <div className="p-4 border-b border-[#27272A] flex items-center justify-between gap-3">
-        <div>
-          <div className="text-[11px] font-mono uppercase tracking-wider text-[#A1A1AA]">
-            Multi-Signal Verdict
+      <div className="p-4 border-b border-[#27272A] space-y-2">
+        <div className="flex items-center justify-between gap-3">
+          <div>
+            <div className="text-[11px] font-mono uppercase tracking-wider text-[#A1A1AA]">
+              Multi-Signal Verdict
+            </div>
+            <div className="text-sm font-semibold text-[#FAFAFA] mt-0.5">{analysis.stage}</div>
           </div>
-          <div className="text-sm font-semibold text-[#FAFAFA] mt-0.5">{analysis.stage}</div>
+          <div
+            className={`px-2.5 py-1.5 border ${style.border} ${style.bg} ${style.text} flex items-center gap-2 font-mono text-xs font-semibold`}
+          >
+            {analysis.riskLevel === 'HIGH' ? (
+              <ShieldAlert className="w-3.5 h-3.5" />
+            ) : analysis.riskLevel === 'MEDIUM' ? (
+              <AlertTriangle className="w-3.5 h-3.5" />
+            ) : (
+              <ShieldCheck className="w-3.5 h-3.5" />
+            )}
+            <span>
+              {analysis.riskLevel} ({analysis.activeDimensions}/4)
+            </span>
+          </div>
         </div>
-        <div
-          className={`px-2.5 py-1.5 border ${style.border} ${style.bg} ${style.text} flex items-center gap-2 font-mono text-xs font-semibold`}
-        >
-          {analysis.riskLevel === 'HIGH' ? (
-            <ShieldAlert className="w-3.5 h-3.5" />
-          ) : analysis.riskLevel === 'MEDIUM' ? (
-            <AlertTriangle className="w-3.5 h-3.5" />
-          ) : (
-            <ShieldCheck className="w-3.5 h-3.5" />
-          )}
-          <span>
-            {analysis.riskLevel} ({analysis.activeDimensions}/4)
-          </span>
+        <div className="text-xs text-[#A1A1AA] leading-relaxed bg-[#09090B] border border-[#27272A] px-2.5 py-2">
+          {plainSummary}
         </div>
       </div>
 
