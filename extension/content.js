@@ -22,7 +22,8 @@
         for (const el of candidates) {
           const r = el.getBoundingClientRect();
           if (r.height === 0 || r.top < mainRect.top || r.top > mainRect.top + 76) continue;
-          const txt = el.textContent ? el.textContent.trim() : '';
+          let txt = el.textContent ? el.textContent.trim() : '';
+          txt = txt.replace(/^Conversation with\s+/i, '').trim();
           if (
             txt.length >= 2 &&
             txt.length <= 48 &&
@@ -37,8 +38,15 @@
         if (part && !/messenger|facebook/i.test(part)) return part;
       }
     } else if (host.includes('instagram.com')) {
-      const el = document.querySelector('main header a, main [role="heading"]');
-      if (el && el.textContent.trim()) return el.textContent.trim();
+      const els = document.querySelectorAll('a[href*="/"] span, [role="button"] span, h1, h2');
+      for (const el of els) {
+        const r = el.getBoundingClientRect();
+        if (r.height === 0 || r.top > 85 || r.left < 320) continue;
+        const txt = el.textContent ? el.textContent.trim() : '';
+        if (txt.length >= 2 && txt.length <= 48 && !/^(active|instagram|messages|requests)$/i.test(txt)) {
+          return txt;
+        }
+      }
     } else if (host.includes('discord.com')) {
       const el = document.querySelector('h1[class*="title"], [class*="titleWrapper"] h1');
       if (el && el.textContent.trim()) return el.textContent.trim();
@@ -101,22 +109,24 @@
         });
       });
     } else if (host.includes('messenger.com') || host.includes('facebook.com')) {
-      const chatBox =
-        document.querySelector('[data-scope="messages_table"]') ||
-        document.querySelector('[role="main"] [role="grid"]') ||
-        document.querySelector('[role="main"]') ||
-        document.body;
-      const boxRect = chatBox.getBoundingClientRect();
-      const midX = boxRect.left + boxRect.width * 0.48;
-      const nodes = chatBox.querySelectorAll('[role="row"] [dir="auto"], [data-scope="messages_table"] [dir="auto"], [dir="auto"]');
+      const mainEl = document.querySelector('[role="main"]') || document.body;
+      const gridEl = mainEl.querySelector('[role="grid"]') || mainEl;
+      const boxRect = gridEl.getBoundingClientRect();
+      const midX = boxRect.left + boxRect.width * 0.50;
+      const nodes = mainEl.querySelectorAll('[role="row"] [dir="auto"], [role="gridcell"] [dir="auto"]');
       const seen = new Set();
       nodes.forEach((node, idx) => {
         if (node.closest('[role="textbox"], [contenteditable="true"], header')) return;
         const text = node.innerText ? node.innerText.trim() : '';
         if (!text || text.length < 2) return;
-        if (/^(Enter|Send|Message|You sent|Sent \d|Active now|\d{1,2}:\d{2}\s?(AM|PM)?)$/i.test(text)) return;
+        if (
+          /^(Enter|Send|Message|You sent|Sent \d|Active now|\d{1,2}:\d{2}\s?(AM|PM)?)$/i.test(text) ||
+          /end-to-end encryption|replied to you|learn more/i.test(text)
+        ) {
+          return;
+        }
         const rect = node.getBoundingClientRect();
-        if (rect.height === 0 || rect.top < boxRect.top + 40) return;
+        if (rect.height === 0 || rect.top < boxRect.top + 20) return;
         const dedupe = `${Math.round(rect.top)}:${text}`;
         if (seen.has(dedupe)) return;
         seen.add(dedupe);
@@ -130,17 +140,32 @@
         });
       });
     } else if (host.includes('instagram.com')) {
-      const nodes = document.querySelectorAll('[role="listbox"] [dir="auto"], main [role="row"] [dir="auto"]');
+      if (!window.location.pathname.startsWith('/direct')) return [];
+      const chatPane =
+        document.querySelector('[role="grid"]') ||
+        document.querySelector('main') ||
+        document.body;
+      const paneRect = chatPane.getBoundingClientRect();
+      const midX = paneRect.left + paneRect.width * 0.50;
+      const nodes = chatPane.querySelectorAll('[role="row"] [dir="auto"], [role="gridcell"] [dir="auto"], [dir="auto"]');
+      const seen = new Set();
       nodes.forEach((node, idx) => {
+        if (node.closest('[role="textbox"], [contenteditable="true"]')) return;
         const text = node.innerText ? node.innerText.trim() : '';
-        if (!text) return;
+        if (!text || text.length < 2) return;
+        if (/^(Seen \d|Active \d|You replied|Message\.\.\.|Send)$/i.test(text)) return;
         const rect = node.getBoundingClientRect();
-        const isMe = rect.left > window.innerWidth * 0.55;
+        if (rect.height === 0 || rect.top < 80 || rect.left < 320) return;
+        const dedupe = `${Math.round(rect.top)}:${text}`;
+        if (seen.has(dedupe)) return;
+        seen.add(dedupe);
+        const centerX = rect.left + rect.width / 2;
+        const isMe = centerX > midX;
         messages.push({
           id: `ig-dom-${idx}`,
           sender: isMe ? 'me' : 'other',
           text,
-          timestamp: idx * 30000,
+          timestamp: Date.now() - (nodes.length - idx) * 30000,
         });
       });
     } else if (host.includes('discord.com')) {

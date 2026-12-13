@@ -33,7 +33,7 @@
         "https://web.telegram.org/*",
         "https://www.messenger.com/*",
         "https://www.facebook.com/messages/*",
-        "https://www.instagram.com/direct/*",
+        "https://www.instagram.com/*",
         "https://discord.com/channels/*"
       ],
       "js": [
