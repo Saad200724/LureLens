@@ -14,3 +14,5 @@ npm install
 npm run dev       # Vite dev server
 npm run electron  # Production build + Electron window
 ```
+## Chrome MV3 Passive Guard (`extension/`)
+Load `extension/` unpacked via `chrome://extensions` (Developer mode) for passive shadow-DOM monitoring on WhatsApp Web and Telegram Web.
