@@ -110,25 +110,37 @@
       });
     } else if (host.includes('messenger.com') || host.includes('facebook.com')) {
       const mainEl = document.querySelector('[role="main"]') || document.body;
-      const msgList =
-        mainEl.querySelector('[aria-label^="Messages in conversation"]') ||
-        mainEl.querySelector('[role="grid"]') ||
-        mainEl;
-      const boxRect = msgList.getBoundingClientRect();
-      const midX = boxRect.left + boxRect.width * 0.50;
-      const nodes = msgList.querySelectorAll('[role="row"] [dir="auto"], [data-scope="messages_table"] [dir="auto"]');
+      const mainRect = mainEl.getBoundingClientRect();
+      const compEl = mainEl.querySelector('[role="complementary"]') || document.querySelector('[role="complementary"]');
+      const compRect = compEl ? compEl.getBoundingClientRect() : null;
+      const chatLeft = Math.max(mainRect.left, 320);
+      const chatRight = compRect && compRect.width > 100 && compRect.left > chatLeft + 200 ? compRect.left : mainRect.right;
+      const midX = (chatLeft + chatRight) / 2;
+
+      const nodes = mainEl.querySelectorAll('[dir="auto"]');
       const seen = new Set();
-      const uiNoise = /^(Enter|Send|Message|Messages|Compose|You sent|Sent \d|Delivered|Seen|Active now|End-to-end encrypted|Profile|Mute|Search|Chat info|Customize chat|Media & files|Privacy & support|Audio call|Video call|Call back|Call again|\d{1,2}:\d{2}\s?(AM|PM)?)$/i;
+      const uiNoise = /^(Enter|Send|Message|Messages|Compose|Edited|You sent|Sent \d|Delivered|Seen|Active now|End-to-end encrypted|Profile|Mute|Search|Chat info|Customize chat|Media & files|Privacy & support|Audio call|Video call|Call back|Call again|Learn more|\d{1,2}:\d{2}\s?(AM|PM)?)$/i;
 
       nodes.forEach((node, idx) => {
-        if (node.closest('[role="textbox"], [contenteditable="true"], [role="complementary"], header')) return;
+        if (node.closest('[role="textbox"], [contenteditable="true"], [role="complementary"], [role="navigation"], header, [role="dialog"]')) return;
         const text = node.innerText ? node.innerText.trim() : '';
         if (!text || text.length < 2) return;
-        if (uiNoise.test(text) || /end-to-end encryption|replied to you|learn more|reacted .* to your message/i.test(text)) {
+        if (
+          uiNoise.test(text) ||
+          /end-to-end encryption|you replied to|replied to you|learn more|reacted .* to your message/i.test(text)
+        ) {
           return;
         }
         const rect = node.getBoundingClientRect();
-        if (rect.height === 0 || rect.top < boxRect.top + 10 || rect.left > boxRect.right - 20) return;
+        if (
+          rect.height === 0 ||
+          rect.top < mainRect.top + 68 ||
+          rect.bottom > window.innerHeight - 58 ||
+          rect.left < chatLeft ||
+          rect.right > chatRight + 10
+        ) {
+          return;
+        }
         const dedupe = `${Math.round(rect.top)}:${text}`;
         if (seen.has(dedupe)) return;
         seen.add(dedupe);
@@ -143,21 +155,18 @@
       });
     } else if (host.includes('instagram.com')) {
       if (!window.location.pathname.startsWith('/direct')) return [];
-      const chatPane =
-        document.querySelector('[role="grid"]') ||
-        document.querySelector('main') ||
-        document.body;
-      const paneRect = chatPane.getBoundingClientRect();
-      const midX = paneRect.left + paneRect.width * 0.50;
-      const nodes = chatPane.querySelectorAll('[role="row"] [dir="auto"], [role="gridcell"] [dir="auto"], [dir="auto"]');
+      const chatLeft = 340;
+      const chatRight = window.innerWidth;
+      const midX = (chatLeft + chatRight) / 2;
+      const nodes = document.querySelectorAll('[dir="auto"]');
       const seen = new Set();
       nodes.forEach((node, idx) => {
-        if (node.closest('[role="textbox"], [contenteditable="true"]')) return;
+        if (node.closest('[role="textbox"], [contenteditable="true"], nav, header')) return;
         const text = node.innerText ? node.innerText.trim() : '';
         if (!text || text.length < 2) return;
-        if (/^(Seen \d|Active \d|You replied|Message\.\.\.|Send)$/i.test(text)) return;
+        if (/^(Seen \d|Active \d|You replied|Message\.\.\.|Send|Audio call|Video call)$/i.test(text)) return;
         const rect = node.getBoundingClientRect();
-        if (rect.height === 0 || rect.top < 80 || rect.left < 320) return;
+        if (rect.height === 0 || rect.top < 76 || rect.bottom > window.innerHeight - 60 || rect.left < chatLeft) return;
         const dedupe = `${Math.round(rect.top)}:${text}`;
         if (seen.has(dedupe)) return;
         seen.add(dedupe);
