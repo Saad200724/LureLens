@@ -99,6 +99,7 @@
       const mMatch = window.location.pathname.match(/\/(?:e2ee\/)?t\/([a-zA-Z0-9_.-]+)/);
       if (mMatch) return `Messenger #${mMatch[1].slice(-4)}`;
     } else if (host.includes('instagram.com')) {
+      if (!window.location.pathname.startsWith('/direct/t/')) return host;
       const chatLeft = getInstagramChatLeft();
       const els = document.querySelectorAll(
         'header span[dir="auto"], header a span, header h1, header h2, [role="main"] span[dir="auto"], a[href*="/"] span, [role="button"] span, h1, h2'
@@ -110,7 +111,7 @@
         if (
           txt.length >= 2 &&
           txt.length <= 48 &&
-          !/^(active\b|online\b|instagram|messages|requests|typing|seen\b|audio call|video call|end-to-end|encrypted|details|info|\d+\s*[smhdw]\b)/i.test(
+          !/^(active\b|online\b|instagram|messages|requests|typing|seen\b|share|notes?|new message|audio call|video call|end-to-end|encrypted|details|info|\d+\s*[smhdw]\b)/i.test(
             txt
           )
         ) {
@@ -196,7 +197,7 @@
       const rows = mainEl.querySelectorAll('[role="row"]');
       const seen = new Set();
       const uiNoise =
-        /^(Enter|Send|Message|Messages|Compose|Edited|You sent|Sent \d|Delivered|Seen|Active now|End-to-end encrypted|Profile|Mute|Search|Chat info|Customize chat|Media & files|Privacy & support|Audio call|Video call|Call back|Call again|Learn more|\d{1,2}:\d{2}\s?(AM|PM)?)$/i;
+        /^(Enter|Send|Share|Note unavailable|Message|Messages|Compose|Edited|You sent|Sent \d|Delivered|Seen|Active now|End-to-end encrypted|Profile|Mute|Search|Chat info|Customize chat|Media & files|Privacy & support|Audio call|Video call|Call back|Call again|Learn more|\d{1,2}:\d{2}\s?(AM|PM)?|\d+\s*[smhdw]|\d{1,2}\s+(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\s+\d{4}.*|(Mon|Tue|Wed|Thu|Fri|Sat|Sun)\s+\d{1,2}:\d{2}.*|(Today|Yesterday)\s+\d{1,2}:\d{2}.*)$/i;
       const domainRe = /^[a-z0-9-]+(\.[a-z0-9-]+)+$/i;
 
       let msgIdx = 0;
@@ -286,22 +287,25 @@
         messages[i].timestamp = Date.now() - (messages.length - i) * 30000;
       }
     } else if (host.includes('instagram.com')) {
-      if (!window.location.pathname.startsWith('/direct')) return [];
-      const chatLeft = getInstagramChatLeft();
-      const chatRight = window.innerWidth;
+      if (!window.location.pathname.startsWith('/direct/t/')) return [];
+      const mainEl = document.querySelector('[role="main"]');
+      const mainRect = mainEl ? mainEl.getBoundingClientRect() : null;
+      const chatLeft = Math.max(getInstagramChatLeft(), mainRect ? mainRect.left + 8 : 0);
+      const chatRight = mainRect ? mainRect.right : window.innerWidth;
       const fallbackMidX = (chatLeft + chatRight) / 2;
       const seen = new Set();
       const domainRe = /^[a-z0-9-]+(\.[a-z0-9-]+)+$/i;
       const igNoise =
-        /^(Seen\b|Active\b|You replied|.*replied to.*|Unsent a message|Liked a message|Reacted .* to your message|Message\.\.\.|Send|Audio call.*|Video call.*|\d{1,2}:\d{2}\s*(AM|PM)?)$/i;
+        /^(Seen\b|Active\b|You replied|.*replied to.*|Unsent a message|Liked a message|Reacted .* to your message|Message\.\.\.|Send|Share|Note unavailable|Notes?|Audio call.*|Video call.*|\d{1,2}:\d{2}\s*(AM|PM)?|\d+\s*[smhdw]|\d{1,2}\s+(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\s+\d{4}.*|(Mon|Tue|Wed|Thu|Fri|Sat|Sun)\s+\d{1,2}:\d{2}.*)$/i;
 
-      const nodes = Array.from(document.querySelectorAll('[dir="auto"]')).filter(
+      const rootEl = mainEl || document;
+      const nodes = Array.from(rootEl.querySelectorAll('[dir="auto"]')).filter(
         (n) => !n.querySelector('[dir="auto"]')
       );
 
       let msgIdx = 0;
       nodes.forEach((node) => {
-        if (node.closest('[role="textbox"], [contenteditable="true"], nav, header, [role="dialog"]')) return;
+        if (node.closest('[role="textbox"], [contenteditable="true"], nav, header, [role="dialog"], [role="complementary"]')) return;
 
         // Skip quoted reply preview if wrapped in blockquote or replied aria-label
         let cur = node.parentElement;
@@ -315,11 +319,12 @@
         if (!text || text.length < 2 || igNoise.test(text)) return;
 
         const rect = node.getBoundingClientRect();
+        const minTop = mainRect ? Math.max(78, mainRect.top + 68) : 78;
         if (
           rect.height === 0 ||
-          rect.top < 72 ||
+          rect.top < minTop ||
           rect.bottom > window.innerHeight - 58 ||
-          rect.left < chatLeft - 30
+          rect.left < chatLeft - 24
         ) {
           return;
         }
