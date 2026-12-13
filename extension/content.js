@@ -15,9 +15,22 @@
       const el = document.querySelector('.TopBar .peer-title, .chat-info .peer-title, .top .title');
       if (el && el.textContent.trim()) return el.textContent.trim();
     } else if (host.includes('messenger.com') || host.includes('facebook.com')) {
-      const el = document.querySelector('[role="main"] h1, [role="main"] [role="heading"] span, [role="main"] header span');
-      if (el && el.textContent.trim() && !/messenger/i.test(el.textContent.trim())) {
-        return el.textContent.trim();
+      const mainEl = document.querySelector('[role="main"]');
+      if (mainEl) {
+        const mainRect = mainEl.getBoundingClientRect();
+        const candidates = mainEl.querySelectorAll('h1, h2, h3, a[role="link"] span, span[dir="auto"]');
+        for (const el of candidates) {
+          const r = el.getBoundingClientRect();
+          if (r.height === 0 || r.top < mainRect.top || r.top > mainRect.top + 76) continue;
+          const txt = el.textContent ? el.textContent.trim() : '';
+          if (
+            txt.length >= 2 &&
+            txt.length <= 48 &&
+            !/^(messenger|chats|active|online|call|video|info|search|mute|profile|share)$/i.test(txt)
+          ) {
+            return txt;
+          }
+        }
       }
       if (document.title && document.title.includes('|')) {
         const part = document.title.split('|')[0].trim();
@@ -88,10 +101,14 @@
         });
       });
     } else if (host.includes('messenger.com') || host.includes('facebook.com')) {
-      const mainEl = document.querySelector('[role="main"]') || document.body;
-      const mainRect = mainEl.getBoundingClientRect();
-      const midX = mainRect.left + mainRect.width * 0.52;
-      const nodes = mainEl.querySelectorAll('[role="row"] [dir="auto"], [data-scope="messages_table"] [dir="auto"]');
+      const chatBox =
+        document.querySelector('[data-scope="messages_table"]') ||
+        document.querySelector('[role="main"] [role="grid"]') ||
+        document.querySelector('[role="main"]') ||
+        document.body;
+      const boxRect = chatBox.getBoundingClientRect();
+      const midX = boxRect.left + boxRect.width * 0.48;
+      const nodes = chatBox.querySelectorAll('[role="row"] [dir="auto"], [data-scope="messages_table"] [dir="auto"], [dir="auto"]');
       const seen = new Set();
       nodes.forEach((node, idx) => {
         if (node.closest('[role="textbox"], [contenteditable="true"], header')) return;
@@ -99,7 +116,7 @@
         if (!text || text.length < 2) return;
         if (/^(Enter|Send|Message|You sent|Sent \d|Active now|\d{1,2}:\d{2}\s?(AM|PM)?)$/i.test(text)) return;
         const rect = node.getBoundingClientRect();
-        if (rect.height === 0 || rect.top < mainRect.top + 56) return;
+        if (rect.height === 0 || rect.top < boxRect.top + 40) return;
         const dedupe = `${Math.round(rect.top)}:${text}`;
         if (seen.has(dedupe)) return;
         seen.add(dedupe);
