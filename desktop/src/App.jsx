@@ -66,8 +66,14 @@ export default function App() {
     };
 
     extApi.getThreads().then(syncList);
+    const timer = setInterval(() => {
+      extApi.getThreads().then(syncList);
+    }, 2500);
     const unsub = extApi.onThreadsUpdated(syncList);
-    return () => unsub?.();
+    return () => {
+      clearInterval(timer);
+      unsub?.();
+    };
   }, []);
 
   const handleOpenInMediaForensics = (file) => {
