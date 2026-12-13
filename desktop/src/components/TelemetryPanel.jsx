@@ -1,5 +1,6 @@
 import React from 'react';
-import { ShieldAlert, ShieldCheck, AlertTriangle, Activity, Terminal } from 'lucide-react';
+import { ShieldAlert, ShieldCheck, AlertTriangle, Activity, Terminal, Cpu, RotateCcw } from 'lucide-react';
+import { applyLocalFeedback, resetPersonalization } from '@core/mlEngine.js';
 
 const RISK_STYLES = {
   LOW: {
@@ -101,9 +102,22 @@ function RiskSparkline({ timeline, strokeColor }) {
   );
 }
 
-export default function TelemetryPanel({ analysis }) {
+export default function TelemetryPanel({ analysis, onSgdUpdate }) {
   const style = RISK_STYLES[analysis.riskLevel] || RISK_STYLES.LOW;
   const activeStageIdx = Math.max(0, PIPELINE_STAGES.indexOf(analysis.stage));
+  const ml = analysis.ml || { mlProbability: 0, attributions: [], featureSnapshot: null, sgdUpdates: 0 };
+  const mlPct = (ml.mlProbability * 100).toFixed(1);
+
+  const handleFeedback = (label) => {
+    if (!ml.featureSnapshot) return;
+    applyLocalFeedback(ml.featureSnapshot, label, 0.15);
+    onSgdUpdate?.();
+  };
+
+  const handleResetWeights = () => {
+    resetPersonalization();
+    onSgdUpdate?.();
+  };
 
   return (
     <div className="flex flex-col h-full bg-[#111114] border-l border-[#27272A] overflow-y-auto">
@@ -225,6 +239,88 @@ export default function TelemetryPanel({ analysis }) {
               </div>
             );
           })}
+        </div>
+      </div>
+
+      {/* Hybrid ML & On-Device SGD Personalization */}
+      <div className="p-4 border-b border-[#27272A] space-y-3">
+        <div className="flex items-center justify-between text-[11px] font-mono">
+          <span className="flex items-center gap-1.5 text-[#A1A1AA]">
+            <Cpu className="w-3.5 h-3.5" />
+            HYBRID ML PROBABILITY
+          </span>
+          <span
+            className={`font-semibold ${
+              ml.mlProbability >= 0.7
+                ? 'text-[#EF4444]'
+                : ml.mlProbability >= 0.4
+                ? 'text-[#F59E0B]'
+                : 'text-[#10B981]'
+            }`}
+          >
+            {mlPct}%
+          </span>
+        </div>
+
+        {/* Top Feature Attribution Bars */}
+        {ml.attributions && ml.attributions.length > 0 && (
+          <div className="space-y-1.5">
+            <div className="text-[10px] font-mono text-[#52525B]">TOP FEATURE ATTRIBUTION</div>
+            {ml.attributions.map((attr, idx) => {
+              const isPos = attr.impactPct >= 0;
+              const widthPct = Math.min(100, Math.max(8, Math.abs(attr.impactPct)));
+              return (
+                <div key={`${attr.label}-${idx}`} className="space-y-0.5">
+                  <div className="flex items-center justify-between text-[10px] font-mono">
+                    <span className="text-[#A1A1AA] truncate max-w-[220px]">{attr.label}</span>
+                    <span className={isPos ? 'text-[#EF4444]' : 'text-[#10B981]'}>
+                      {isPos ? `+${attr.impactPct}%` : `${attr.impactPct}%`}
+                    </span>
+                  </div>
+                  <div className="h-1 w-full bg-[#09090B] border border-[#27272A]">
+                    <div
+                      className={`h-full ${isPos ? 'bg-[#EF4444]/80' : 'bg-[#10B981]/80'}`}
+                      style={{ width: `${widthPct}%` }}
+                    />
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+
+        {/* Live On-Device SGD Controls */}
+        <div className="pt-1 space-y-2">
+          <div className="grid grid-cols-2 gap-1.5">
+            <button
+              type="button"
+              disabled={!ml.featureSnapshot}
+              onClick={() => handleFeedback(0)}
+              className="px-2 py-1.5 text-[10px] font-mono border border-[#10B981]/40 bg-[#10B981]/10 text-[#10B981] hover:bg-[#10B981]/20 disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed"
+            >
+              Mark as Normal Friend (SGD -)
+            </button>
+            <button
+              type="button"
+              disabled={!ml.featureSnapshot}
+              onClick={() => handleFeedback(1)}
+              className="px-2 py-1.5 text-[10px] font-mono border border-[#EF4444]/40 bg-[#EF4444]/10 text-[#EF4444] hover:bg-[#EF4444]/20 disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed"
+            >
+              Confirm Manipulation (SGD +)
+            </button>
+          </div>
+
+          <div className="flex items-center justify-between text-[10px] font-mono text-[#52525B]">
+            <span>Local SGD Updates: {ml.sgdUpdates} | 0 KB Sent to Cloud</span>
+            <button
+              type="button"
+              onClick={handleResetWeights}
+              className="text-[#A1A1AA] hover:text-[#FAFAFA] flex items-center gap-1 cursor-pointer"
+            >
+              <RotateCcw className="w-2.5 h-2.5" />
+              Reset Local Weights
+            </button>
+          </div>
         </div>
       </div>
 

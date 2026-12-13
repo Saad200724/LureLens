@@ -1,7 +1,26 @@
 import React, { useMemo, useRef, useState } from 'react';
-import { Upload, Download, FileText } from 'lucide-react';
+import { Upload, Download, FileText, Trash2, History } from 'lucide-react';
 import { analyzeConversation } from '@core/engine.js';
 import TelemetryPanel from './TelemetryPanel.jsx';
+
+const VAULT_KEY = 'lurelens_audit_vault_v1';
+
+function loadVault() {
+  try {
+    const raw = localStorage.getItem(VAULT_KEY);
+    return raw ? JSON.parse(raw) : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveVault(entries) {
+  try {
+    localStorage.setItem(VAULT_KEY, JSON.stringify(entries.slice(0, 10)));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
 
 function parseWhatsAppDate(dateStr, timeStr) {
   const parts = dateStr.split(/[\/.-]/).map((n) => parseInt(n, 10));
@@ -109,6 +128,8 @@ export default function ChatAuditor() {
   const [meParticipant, setMeParticipant] = useState('');
   const [error, setError] = useState(null);
   const [isDragging, setIsDragging] = useState(false);
+  const [sgdVersion, setSgdVersion] = useState(0);
+  const [vault, setVault] = useState(() => loadVault());
 
   const fileInputRef = useRef(null);
 
@@ -126,7 +147,7 @@ export default function ChatAuditor() {
     }));
   }, [rawMessages, meParticipant]);
 
-  const analysis = useMemo(() => analyzeConversation(normalizedMessages), [normalizedMessages]);
+  const analysis = useMemo(() => analyzeConversation(normalizedMessages), [normalizedMessages, sgdVersion]);
 
   const processFile = async (file) => {
     if (!file) return;
@@ -151,10 +172,23 @@ export default function ChatAuditor() {
       }
 
       const uniqueSenders = Array.from(new Set(parsed.map((m) => m.rawSender)));
+      const defaultMe = uniqueSenders[0] || '';
       setFileName(file.name);
       setFormatLabel(detectedFormat);
       setRawMessages(parsed);
-      setMeParticipant(uniqueSenders[0] || '');
+      setMeParticipant(defaultMe);
+
+      const entry = {
+        id: `vault-${Date.now()}`,
+        fileName: file.name,
+        formatLabel: detectedFormat,
+        meParticipant: defaultMe,
+        savedAt: new Date().toISOString(),
+        messages: parsed.slice(0, 500),
+      };
+      const nextVault = [entry, ...vault.filter((v) => v.fileName !== file.name)].slice(0, 10);
+      setVault(nextVault);
+      saveVault(nextVault);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to parse chat export');
     }
@@ -266,22 +300,77 @@ export default function ChatAuditor() {
           )}
 
           {rawMessages.length === 0 ? (
-            <div
-              onClick={() => fileInputRef.current?.click()}
-              className={`flex-1 border border-dashed flex flex-col items-center justify-center text-center p-8 cursor-pointer transition-colors ${
-                isDragging
-                  ? 'border-[#FAFAFA] bg-[#111114]'
-                  : 'border-[#27272A] hover:border-[#3F3F46]'
-              }`}
-            >
-              <FileText className="w-7 h-7 text-[#52525B] mb-3" />
-              <div className="text-xs font-mono uppercase tracking-wider text-[#FAFAFA]">
-                Drop WhatsApp (.txt) or Telegram (.json) Export
+            <div className="flex-1 flex flex-col gap-4 min-h-0">
+              <div
+                onClick={() => fileInputRef.current?.click()}
+                className={`flex-1 border border-dashed flex flex-col items-center justify-center text-center p-8 cursor-pointer transition-colors ${
+                  isDragging
+                    ? 'border-[#FAFAFA] bg-[#111114]'
+                    : 'border-[#27272A] hover:border-[#3F3F46]'
+                }`}
+              >
+                <FileText className="w-7 h-7 text-[#52525B] mb-3" />
+                <div className="text-xs font-mono uppercase tracking-wider text-[#FAFAFA]">
+                  Drop WhatsApp (.txt) or Telegram (.json) Export
+                </div>
+                <p className="text-xs text-[#52525B] mt-2 max-w-md font-mono">
+                  Supports [DD/MM/YY, HH:MM] Name: Message, DD/MM/YYYY, HH:MM - Name: Message, and
+                  Telegram Desktop result.json exports. 100% parsed in local memory.
+                </p>
               </div>
-              <p className="text-xs text-[#52525B] mt-2 max-w-md font-mono">
-                Supports [DD/MM/YY, HH:MM] Name: Message, DD/MM/YYYY, HH:MM - Name: Message, and
-                Telegram Desktop result.json exports. 100% parsed in local memory.
-              </p>
+
+              {vault.length > 0 && (
+                <div className="border border-[#27272A] bg-[#111114]">
+                  <div className="px-3 py-2 border-b border-[#27272A] flex items-center justify-between text-[11px] font-mono text-[#A1A1AA]">
+                    <span className="flex items-center gap-1.5">
+                      <History className="w-3.5 h-3.5" />
+                      LOCAL CASE VAULT ({vault.length})
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setVault([]);
+                        saveVault([]);
+                      }}
+                      className="text-[10px] text-[#52525B] hover:text-[#EF4444] cursor-pointer"
+                    >
+                      CLEAR VAULT
+                    </button>
+                  </div>
+                  <div className="divide-y divide-[#27272A] max-h-[160px] overflow-y-auto">
+                    {vault.map((v) => (
+                      <div
+                        key={v.id}
+                        className="px-3 py-2 flex items-center justify-between text-xs font-mono hover:bg-[#18181B]"
+                      >
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setFileName(v.fileName);
+                            setFormatLabel(v.formatLabel);
+                            setRawMessages(v.messages);
+                            setMeParticipant(v.meParticipant);
+                          }}
+                          className="text-left flex-1 truncate text-[#FAFAFA] cursor-pointer"
+                        >
+                          {v.fileName} <span className="text-[#52525B]">({v.messages.length} msgs · {v.formatLabel})</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const next = vault.filter((item) => item.id !== v.id);
+                            setVault(next);
+                            saveVault(next);
+                          }}
+                          className="text-[#52525B] hover:text-[#EF4444] ml-2 cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
             </div>
           ) : (
             <div className="flex flex-col flex-1 min-h-0">
@@ -330,7 +419,7 @@ export default function ChatAuditor() {
         </div>
 
         <div className="lg:col-span-5 min-h-0">
-          <TelemetryPanel analysis={analysis} />
+          <TelemetryPanel analysis={analysis} onSgdUpdate={() => setSgdVersion((v) => v + 1)} />
         </div>
       </div>
     </div>

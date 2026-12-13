@@ -52,6 +52,7 @@ data class ContactForensicState(
     val coercionScore: Int,
     val messageCount: Int,
     val lastTrigger: String?,
+    val recentMessages: List<ForensicMessage> = emptyList(),
     val updatedAtMs: Long
 )
 
@@ -365,6 +366,7 @@ object LureLensEngine {
             coercionScore = coercionScore,
             messageCount = messages.size,
             lastTrigger = lastTrigger,
+            recentMessages = messages.takeLast(6).reversed(),
             updatedAtMs = messages.last().timestampMs
         )
     }

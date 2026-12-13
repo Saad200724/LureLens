@@ -1,5 +1,6 @@
 const { app, BrowserWindow, session } = require('electron');
 const path = require('node:path');
+const { registerAdbHandlers } = require('./adbBridge.cjs');
 
 function createWindow() {
   const win = new BrowserWindow({
@@ -38,6 +39,7 @@ function createWindow() {
 }
 
 app.whenReady().then(() => {
+  registerAdbHandlers();
   createWindow();
 
   app.on('activate', () => {

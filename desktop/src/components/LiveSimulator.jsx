@@ -10,6 +10,7 @@ export default function LiveSimulator() {
   const [isPlaying, setIsPlaying] = useState(false);
   const [composerSender, setComposerSender] = useState('other');
   const [composerText, setComposerText] = useState('');
+  const [sgdVersion, setSgdVersion] = useState(0);
 
   const timerRef = useRef(null);
   const streamEndRef = useRef(null);
@@ -74,7 +75,7 @@ export default function LiveSimulator() {
     setComposerText('');
   };
 
-  const analysis = useMemo(() => analyzeConversation(messages), [messages]);
+  const analysis = useMemo(() => analyzeConversation(messages), [messages, sgdVersion]);
 
   return (
     <div className="flex flex-col h-full">
@@ -218,7 +219,7 @@ export default function LiveSimulator() {
 
         {/* Right Pane: Telemetry */}
         <div className="lg:col-span-5 min-h-0">
-          <TelemetryPanel analysis={analysis} />
+          <TelemetryPanel analysis={analysis} onSgdUpdate={() => setSgdVersion((v) => v + 1)} />
         </div>
       </div>
     </div>

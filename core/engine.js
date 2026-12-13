@@ -2,6 +2,7 @@
  * LureLens Core Behavioral Forensics & Escalation Engine
  * 100% deterministic, zero-cloud, pure ESM.
  */
+import { predictHybridRisk } from './mlEngine.js';
 
 const EXTRACTION_PATTERNS = [
   {
@@ -204,27 +205,30 @@ export function analyzeConversation(messages = []) {
       burstScore: 0,
       hopVelocityWeight: 0,
     });
-    return {
-      ...emptyVerdict,
-      metrics: {
-        totalMessages: 0,
-        otherMessages: 0,
-        meMessages: 0,
-        asymmetryRatio: 0,
-        extractionWeight: 0,
-        disclosureWeight: 0,
-        otherQuestions: 0,
-        extractionHits: 0,
-        burstScore: 0,
-        hopScore: 0,
-        hopVelocityWeight: 0,
-        firstHopIndex: null,
-        coercionScore: 0,
-        avgOtherIntervalSec: null,
-      },
-      evidence: [],
-      timeline: [],
-    };
+  const emptyMetrics = {
+    totalMessages: 0,
+    otherMessages: 0,
+    meMessages: 0,
+    asymmetryRatio: 0,
+    extractionWeight: 0,
+    disclosureWeight: 0,
+    otherQuestions: 0,
+    extractionHits: 0,
+    burstScore: 0,
+    hopScore: 0,
+    hopVelocityWeight: 0,
+    firstHopIndex: null,
+    coercionScore: 0,
+    avgOtherIntervalSec: null,
+  };
+  return {
+    ...emptyVerdict,
+    hybridScore: 0,
+    ml: predictHybridRisk([], emptyMetrics),
+    metrics: emptyMetrics,
+    evidence: [],
+    timeline: [],
+  };
   }
 
   let extractionWeight = 0;
@@ -412,24 +416,34 @@ export function analyzeConversation(messages = []) {
         )
       : null;
 
+  const metrics = {
+    totalMessages: messages.length,
+    otherMessages,
+    meMessages,
+    asymmetryRatio: finalAsymmetryRatio,
+    extractionWeight: Number(extractionWeight.toFixed(2)),
+    disclosureWeight: Number(disclosureWeight.toFixed(2)),
+    otherQuestions,
+    extractionHits,
+    burstScore,
+    hopScore,
+    hopVelocityWeight,
+    firstHopIndex,
+    coercionScore,
+    avgOtherIntervalSec,
+  };
+
+  const ml = predictHybridRisk(messages, metrics);
+  const hybridScore = Math.min(
+    100,
+    Math.max(0, Math.round(finalVerdict.compositeScore * 0.65 + ml.mlProbability * 100 * 0.35))
+  );
+
   return {
     ...finalVerdict,
-    metrics: {
-      totalMessages: messages.length,
-      otherMessages,
-      meMessages,
-      asymmetryRatio: finalAsymmetryRatio,
-      extractionWeight: Number(extractionWeight.toFixed(2)),
-      disclosureWeight: Number(disclosureWeight.toFixed(2)),
-      otherQuestions,
-      extractionHits,
-      burstScore,
-      hopScore,
-      hopVelocityWeight,
-      firstHopIndex,
-      coercionScore,
-      avgOtherIntervalSec,
-    },
+    hybridScore,
+    ml,
+    metrics,
     evidence,
     timeline,
   };

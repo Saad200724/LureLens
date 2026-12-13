@@ -1,17 +1,25 @@
 import React, { useState } from 'react';
-import { Activity, FileSearch, Image as ImageIcon } from 'lucide-react';
+import { Activity, FileSearch, Image as ImageIcon, Usb } from 'lucide-react';
 import LiveSimulator from './components/LiveSimulator.jsx';
 import ChatAuditor from './components/ChatAuditor.jsx';
 import MediaForensics from './components/MediaForensics.jsx';
+import UsbBridge from './components/UsbBridge.jsx';
 
 const NAV_ITEMS = [
   { id: 'simulator', label: 'Live Simulator', icon: Activity },
   { id: 'auditor', label: 'Chat Export Auditor', icon: FileSearch },
   { id: 'media', label: 'Media Forensics', icon: ImageIcon },
+  { id: 'usb', label: 'USB Mobile Bridge', icon: Usb },
 ];
 
 export default function App() {
   const [activeTab, setActiveTab] = useState('simulator');
+  const [pulledMediaFile, setPulledMediaFile] = useState(null);
+
+  const handleOpenInMediaForensics = (file) => {
+    setPulledMediaFile(file);
+    setActiveTab('media');
+  };
 
   return (
     <div className="flex h-screen w-screen bg-[#09090B] text-[#FAFAFA] overflow-hidden">
@@ -79,7 +87,10 @@ export default function App() {
       <main className="flex-1 min-w-0 min-h-0 flex flex-col">
         {activeTab === 'simulator' && <LiveSimulator />}
         {activeTab === 'auditor' && <ChatAuditor />}
-        {activeTab === 'media' && <MediaForensics />}
+        {activeTab === 'media' && <MediaForensics externalFile={pulledMediaFile} />}
+        {activeTab === 'usb' && (
+          <UsbBridge onOpenInMediaForensics={handleOpenInMediaForensics} />
+        )}
       </main>
     </div>
   );

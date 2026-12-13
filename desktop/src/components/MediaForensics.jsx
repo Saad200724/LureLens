@@ -1,8 +1,8 @@
-import React, { useRef, useState } from 'react';
-import { Image as ImageIcon, Upload, ShieldAlert, ShieldCheck, AlertTriangle } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import { Image as ImageIcon, Upload, Download, ShieldAlert, ShieldCheck, AlertTriangle } from 'lucide-react';
 import { analyzeImageFile } from '@core/imageForensics.js';
 
-export default function MediaForensics() {
+export default function MediaForensics({ externalFile }) {
   const [result, setResult] = useState(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
@@ -24,11 +24,31 @@ export default function MediaForensics() {
     }
   };
 
+  useEffect(() => {
+    if (externalFile) {
+      handleFile(externalFile);
+    }
+  }, [externalFile]);
+
   const handleDrop = (e) => {
     e.preventDefault();
     setIsDragging(false);
     const file = e.dataTransfer?.files?.[0];
     if (file) handleFile(file);
+  };
+
+  const handleExportJson = () => {
+    if (!result) return;
+    const { elaDataUrl: _e, originalDataUrl: _o, ...exportable } = result;
+    const blob = new Blob([JSON.stringify({ tool: 'LureLens Media Forensics v1.0', exportedAt: new Date().toISOString(), ...exportable }, null, 2)], {
+      type: 'application/json',
+    });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `lurelens-media-${Date.now()}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
   };
 
   const riskBadgeClass =
@@ -67,15 +87,25 @@ export default function MediaForensics() {
         </div>
 
         {result && (
-          <div className={`px-2.5 py-1 border font-mono text-xs font-semibold flex items-center gap-1.5 ${riskBadgeClass}`}>
-            {result.tamperRisk === 'HIGH' ? (
-              <ShieldAlert className="w-3.5 h-3.5" />
-            ) : result.tamperRisk === 'MEDIUM' ? (
-              <AlertTriangle className="w-3.5 h-3.5" />
-            ) : (
-              <ShieldCheck className="w-3.5 h-3.5" />
-            )}
-            TAMPER / METADATA RISK: {result.tamperRisk}
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={handleExportJson}
+              className="px-2.5 py-1 border border-[#27272A] bg-[#18181B] hover:border-[#52525B] font-mono text-xs text-[#FAFAFA] flex items-center gap-1.5 cursor-pointer"
+            >
+              <Download className="w-3.5 h-3.5" />
+              Export JSON
+            </button>
+            <div className={`px-2.5 py-1 border font-mono text-xs font-semibold flex items-center gap-1.5 ${riskBadgeClass}`}>
+              {result.tamperRisk === 'HIGH' ? (
+                <ShieldAlert className="w-3.5 h-3.5" />
+              ) : result.tamperRisk === 'MEDIUM' ? (
+                <AlertTriangle className="w-3.5 h-3.5" />
+              ) : (
+                <ShieldCheck className="w-3.5 h-3.5" />
+              )}
+              TAMPER / METADATA RISK: {result.tamperRisk}
+            </div>
           </div>
         )}
       </div>
@@ -185,6 +215,21 @@ export default function MediaForensics() {
                     </div>
                   </div>
                 </div>
+
+                {result.hasExif && result.exifDetails && (
+                  <div className="p-2.5 border border-[#27272A] bg-[#09090B] text-[11px] font-mono space-y-1">
+                    <div className="text-[10px] text-[#52525B]">EXTRACTED EXIF IFD0 TAGS</div>
+                    <div className="text-[#A1A1AA]">
+                      CAMERA: <span className="text-[#FAFAFA]">{[result.exifDetails.make, result.exifDetails.model].filter(Boolean).join(' ') || 'N/A'}</span>
+                    </div>
+                    <div className="text-[#A1A1AA]">
+                      SOFTWARE: <span className="text-[#FAFAFA]">{result.exifDetails.software || 'N/A'}</span>
+                    </div>
+                    <div className="text-[#A1A1AA]">
+                      DATE / GPS: <span className="text-[#FAFAFA]">{result.exifDetails.dateTime || 'N/A'} · {result.exifDetails.hasGps ? 'GPS PRESENT' : 'NO GPS'}</span>
+                    </div>
+                  </div>
+                )}
 
                 <div className="space-y-1.5">
                   {result.flags.length === 0 ? (

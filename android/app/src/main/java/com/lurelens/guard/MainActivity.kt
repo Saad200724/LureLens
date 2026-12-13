@@ -15,6 +15,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -372,6 +373,7 @@ fun LureLensWorkbenchScreen() {
 
 @Composable
 private fun ContactForensicCard(state: ContactForensicState) {
+    var expanded by remember { mutableStateOf(false) }
     val riskColor = when (state.riskLevel) {
         RiskLevel.HIGH -> RiskHigh
         RiskLevel.MEDIUM -> RiskWatchlist
@@ -383,6 +385,7 @@ private fun ContactForensicCard(state: ContactForensicState) {
             .fillMaxWidth()
             .border(1.dp, BorderSubtle)
             .background(BgSurface)
+            .clickable { expanded = !expanded }
             .padding(12.dp)
     ) {
         Row(
@@ -460,5 +463,62 @@ private fun ContactForensicCard(state: ContactForensicState) {
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
+
+        if (expanded) {
+            Spacer(modifier = Modifier.height(10.dp))
+            HorizontalDivider(color = BorderSubtle, thickness = 1.dp)
+            Spacer(modifier = Modifier.height(8.dp))
+
+            val gates = listOf(
+                "D1 Asymmetry >= 2.2" to state.dimensionsMap.d1Asymmetry,
+                "D2 Platform Hop >= 1" to state.dimensionsMap.d2PlatformHop,
+                "D3 Secrecy/Coercion" to state.dimensionsMap.d3Coercion,
+                "D4 Extraction/Burst" to state.dimensionsMap.d4ExtractionOrBurst
+            )
+            gates.forEach { (label, tripped) ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 2.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = label,
+                        color = TextSecondary,
+                        fontSize = 10.sp,
+                        fontFamily = FontFamily.Monospace
+                    )
+                    Text(
+                        text = if (tripped) "[TRIPPED]" else "[PASS]",
+                        color = if (tripped) RiskHigh else RiskSafe,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        fontFamily = FontFamily.Monospace
+                    )
+                }
+            }
+
+            if (state.recentMessages.isNotEmpty()) {
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    text = "RECENT BUFFERED MESSAGES",
+                    color = TextMuted,
+                    fontSize = 10.sp,
+                    fontFamily = FontFamily.Monospace
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                state.recentMessages.forEach { msg ->
+                    Text(
+                        text = "[${msg.sender.name}] ${msg.text}",
+                        color = if (msg.sender == Sender.OTHER) TextPrimary else TextSecondary,
+                        fontSize = 10.sp,
+                        fontFamily = FontFamily.Monospace,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(vertical = 2.dp)
+                    )
+                }
+            }
+        }
     }
 }

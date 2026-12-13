@@ -1,6 +1,7 @@
 {
   "name": "lurelens-desktop",
   "version": "1.0.0",
+  "type": "module",
   "description": "LureLens Local-First Behavioral & Media Forensics Workbench",
   "main": "electron/main.cjs",
   "scripts": {

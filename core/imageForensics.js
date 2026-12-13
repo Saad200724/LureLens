@@ -60,12 +60,84 @@ function extractAsciiStrings(uint8, minLen = 4, maxStrings = 2000) {
   return strings;
 }
 
+function readAsciiFromView(view, offset, maxBytes) {
+  let out = '';
+  const end = Math.min(view.byteLength, offset + maxBytes);
+  for (let i = offset; i < end; i++) {
+    const c = view.getUint8(i);
+    if (c === 0) break;
+    if (c >= 32 && c <= 126) out += String.fromCharCode(c);
+  }
+  return out.trim();
+}
+
+function parseExifTags(view, app1Offset, segLen) {
+  const details = {
+    make: null,
+    model: null,
+    software: null,
+    dateTime: null,
+    hasGps: false,
+  };
+
+  // APP1: 2 bytes marker + 2 bytes length + "Exif\0\0" (6 bytes)
+  const exifHeaderStart = app1Offset + 4;
+  if (exifHeaderStart + 14 > view.byteLength || segLen < 16) return details;
+
+  const sig = readAsciiFromView(view, exifHeaderStart, 4);
+  if (sig !== 'Exif') return details;
+
+  const tiffStart = exifHeaderStart + 6;
+  if (tiffStart + 8 > view.byteLength) return details;
+
+  const endianMark = view.getUint16(tiffStart, false);
+  const littleEndian = endianMark === 0x4949; // 'II'
+  if (!littleEndian && endianMark !== 0x4d4d) return details; // 'MM'
+
+  const ifd0Offset = view.getUint32(tiffStart + 4, littleEndian);
+  const ifd0Start = tiffStart + ifd0Offset;
+  if (ifd0Start + 2 > view.byteLength) return details;
+
+  const entryCount = view.getUint16(ifd0Start, littleEndian);
+  const safeCount = Math.min(entryCount, 64);
+
+  for (let i = 0; i < safeCount; i++) {
+    const entryOff = ifd0Start + 2 + i * 12;
+    if (entryOff + 12 > view.byteLength) break;
+
+    const tag = view.getUint16(entryOff, littleEndian);
+    const type = view.getUint16(entryOff + 2, littleEndian);
+    const count = view.getUint32(entryOff + 4, littleEndian);
+    const valOffset = view.getUint32(entryOff + 8, littleEndian);
+
+    if (tag === 0x8825) {
+      details.hasGps = true;
+      continue;
+    }
+
+    // ASCII type = 2
+    if (type === 2 && count > 0) {
+      const strStart = count <= 4 ? entryOff + 8 : tiffStart + valOffset;
+      if (strStart < view.byteLength) {
+        const val = readAsciiFromView(view, strStart, Math.min(count, 128));
+        if (tag === 0x010f) details.make = val || null;
+        if (tag === 0x0110) details.model = val || null;
+        if (tag === 0x0131) details.software = val || null;
+        if (tag === 0x0132) details.dateTime = val || null;
+      }
+    }
+  }
+
+  return details;
+}
+
 function parseJpegMarkers(view) {
   const markers = [];
   let hasExif = false;
   let hasJFIF = false;
   let hasPhotoshop = false;
   let dqtCount = 0;
+  let exifDetails = { make: null, model: null, software: null, dateTime: null, hasGps: false };
 
   let offset = 2; // Skip 0xFFD8
   const len = view.byteLength;
@@ -104,7 +176,13 @@ function parseJpegMarkers(view) {
     const segLen = view.getUint16(offset, false);
     const segOffset = offset - 2;
 
-    if (marker === 0xffe1) hasExif = true;
+    if (marker === 0xffe1) {
+      hasExif = true;
+      const parsedExif = parseExifTags(view, segOffset, segLen);
+      if (parsedExif.make || parsedExif.model || parsedExif.software || parsedExif.dateTime || parsedExif.hasGps) {
+        exifDetails = parsedExif;
+      }
+    }
     if (marker === 0xffe0) hasJFIF = true;
     if (marker === 0xffed) hasPhotoshop = true;
     if (marker === 0xffdb) dqtCount += 1;
@@ -125,7 +203,7 @@ function parseJpegMarkers(view) {
     offset += segLen;
   }
 
-  return { markers, hasExif, hasJFIF, hasPhotoshop, dqtCount };
+  return { markers, hasExif, hasJFIF, hasPhotoshop, dqtCount, exifDetails };
 }
 
 function parsePngChunks(view) {
@@ -311,6 +389,7 @@ export async function analyzeImageFile(file) {
     hasJFIF: false,
     hasPhotoshop: false,
     dqtCount: 0,
+    exifDetails: { make: null, model: null, software: null, dateTime: null, hasGps: false },
   };
 
   if (format === 'JPEG') {
@@ -382,6 +461,7 @@ export async function analyzeImageFile(file) {
     magicHex,
     dimensions: { width: ela.width, height: ela.height },
     hasExif: parsed.hasExif,
+    exifDetails: parsed.exifDetails || { make: null, model: null, software: null, dateTime: null, hasGps: false },
     hasJFIF: parsed.hasJFIF,
     hasPhotoshop: parsed.hasPhotoshop,
     dqtCount: parsed.dqtCount,

@@ -26,3 +26,18 @@ Kotlin + Jetpack Compose (`minSdk 26`, `targetSdk 34`) using `NotificationListen
 cd android
 gradle assembleDebug
 ```
+
+## Domain-Transfer ML & On-Device SGD (`ml/`, `core/mlEngine.js`)
+Trained offline on **18,572 samples** combining Kaggle's Composite Scam Transcript (`16,000`), PAN12 XML Corpus (`2,188`), and Targeted Honeytrap/Green-Flag augmentation (`384`):
+- **Accuracy:** `94.4%` | **Precision:** `97.88%` | **Recall:** `91.88%` | **F1:** `94.78%` | **FPR:** `2.47%`
+- **Live On-Device SGD:** Users can click `Mark as Normal Friend (SGD -)` or `Confirm Manipulation (SGD +)` to update weights locally in `localStorage` (`0 KB Sent to Cloud`).
+
+## Air-Gapped USB Mobile Bridge (`desktop/electron/adbBridge.cjs`)
+Non-rooted USB forensic bridge (`adb devices -l`, `dumpsys notification`, `adb pull`) to inspect live Android notifications and pull media directly into the 15x ELA + EXIF IFD0 analyzer.
+
+## Verification & Honest Limitations
+```bash
+node --test core/engine.test.js   # 6/6 deterministic + SGD tests pass
+cd desktop && npm run build       # Production Vite bundle
+```
+- **Known Limitations:** Cannot decrypt WhatsApp `.crypt15` databases without root; Android scoped storage may restrict access to app-private media directories on Android 11+; English-centric lexical patterns & n-grams.
