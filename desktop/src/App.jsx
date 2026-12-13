@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Activity, FileSearch, Image as ImageIcon, Shield } from 'lucide-react';
+import { Activity, FileSearch, Image as ImageIcon } from 'lucide-react';
 import LiveSimulator from './components/LiveSimulator.jsx';
 import ChatAuditor from './components/ChatAuditor.jsx';
 import MediaForensics from './components/MediaForensics.jsx';
@@ -20,13 +20,17 @@ export default function App() {
         <div>
           {/* Brand Header */}
           <div className="px-3.5 py-4 border-b border-[#27272A]">
-            <div className="flex items-center gap-2">
-              <Shield className="w-4 h-4 text-[#FAFAFA]" />
+            <div className="flex items-center gap-2.5">
+              <img
+                src="./logo.jpg"
+                alt="LureLens"
+                className="w-6 h-6 object-cover border border-[#27272A]"
+              />
               <span className="text-xs font-mono font-semibold tracking-tight text-[#FAFAFA]">
                 LureLens v1.0
               </span>
             </div>
-            <div className="text-[10px] font-mono text-[#52525B] mt-1">
+            <div className="text-[10px] font-mono text-[#52525B] mt-1.5">
               // LOCAL-ONLY WORKBENCH
             </div>
           </div>

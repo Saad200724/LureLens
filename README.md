@@ -1,4 +1,8 @@
-﻿# LureLens
+﻿<p align="center">
+  <img src="assets/logo.jpg" width="160" alt="LureLens Logo" />
+</p>
+
+# LureLens
 
 **100% local-first, zero-cloud, passive social-engineering and honeytrap forensics platform.**
 
