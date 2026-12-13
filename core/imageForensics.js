@@ -7,12 +7,28 @@ const KNOWN_SIGNATURES = [
   { name: 'Adobe Photoshop', regex: /Photoshop|Adobe Photoshop/i },
   { name: 'GIMP', regex: /\bGIMP\b/i },
   { name: 'Midjourney', regex: /Midjourney/i },
-  { name: 'DALL-E', regex: /DALL-?E/i },
-  { name: 'Stable Diffusion', regex: /Stable Diffusion|AUTOMATIC1111|ComfyUI|parameters\x00/i },
+  { name: 'DALL-E / OpenAI', regex: /DALL-?E|OpenAI|ChatGPT/i },
+  { name: 'Stable Diffusion / ComfyUI', regex: /Stable Diffusion|AUTOMATIC1111|ComfyUI|parameters\x00/i },
+  { name: 'C2PA / AI Provenance', regex: /c2pa|jumbf|trainedAlgorithmicMedia|Made with Google AI/i },
   { name: 'Canva', regex: /\bCanva\b/i },
   { name: 'FFmpeg / Lavc', regex: /\bLavc\d+|\bLavf\d+/i },
   { name: 'Adobe Lightroom', regex: /Lightroom/i },
 ];
+
+const AI_NATIVE_DIMENSIONS = new Set([
+  '512x512',
+  '768x768',
+  '1024x1024',
+  '1536x1536',
+  '2048x2048',
+  '1024x1792',
+  '1792x1024',
+  '896x1152',
+  '1152x896',
+  '1280x720',
+  '1344x768',
+  '768x1344',
+]);
 
 const JPEG_MARKER_NAMES = {
   0xffe0: 'APP0 (JFIF)',
@@ -234,6 +250,45 @@ function parsePngChunks(view) {
   return { markers, hasExif, hasJFIF: false, hasPhotoshop: false, dqtCount: 0 };
 }
 
+function parseWebpChunks(view) {
+  const markers = [];
+  let hasExif = false;
+  let offset = 12; // Skip RIFF (4) + size (4) + WEBP (4)
+  const len = view.byteLength;
+
+  while (offset + 8 <= len && markers.length < 64) {
+    const fourcc = String.fromCharCode(
+      view.getUint8(offset),
+      view.getUint8(offset + 1),
+      view.getUint8(offset + 2),
+      view.getUint8(offset + 3)
+    );
+    const chunkSize = view.getUint32(offset + 4, true);
+    if (fourcc === 'EXIF') hasExif = true;
+    markers.push({
+      marker: fourcc.trim(),
+      name:
+        fourcc === 'VP8 '
+          ? 'VP8 Lossy Bitstream'
+          : fourcc === 'VP8L'
+          ? 'VP8L Lossless Bitstream'
+          : fourcc === 'VP8X'
+          ? 'VP8X Extended Header'
+          : fourcc === 'EXIF'
+          ? 'WebP EXIF Metadata'
+          : fourcc === 'XMP '
+          ? 'WebP XMP Metadata'
+          : `RIFF Chunk (${fourcc.trim()})`,
+      offset,
+      length: chunkSize,
+    });
+    const padded = chunkSize + (chunkSize % 2);
+    offset += 8 + padded;
+  }
+
+  return { markers, hasExif, hasJFIF: false, hasPhotoshop: false, dqtCount: 0 };
+}
+
 function loadImageElement(src) {
   return new Promise((resolve, reject) => {
     const img = new Image();
@@ -396,6 +451,8 @@ export async function analyzeImageFile(file) {
     parsed = parseJpegMarkers(view);
   } else if (format === 'PNG') {
     parsed = parsePngChunks(view);
+  } else if (format === 'WEBP') {
+    parsed = parseWebpChunks(view);
   }
 
   const asciiStrings = extractAsciiStrings(uint8);
@@ -421,6 +478,15 @@ export async function analyzeImageFile(file) {
       code: 'STRIPPED_EXIF',
       label: 'Stripped EXIF Metadata',
       detail: 'No camera EXIF (0xFFE1 / eXIf) segment found. Common in scraped, downloaded, or social-recompressed profile photos.',
+    });
+  }
+  const dimKey = `${ela.width}x${ela.height}`;
+  if (strippedExif && AI_NATIVE_DIMENSIONS.has(dimKey)) {
+    flags.push({
+      severity: 'MEDIUM',
+      code: 'AI_NATIVE_GEOMETRY',
+      label: `AI-Native Dimensions (${dimKey}) + No Camera EXIF`,
+      detail: 'Exact diffusion/generator grid resolution with zero camera metadata. Common in AI-generated avatars; not definitive proof alone.',
     });
   }
   if (parsed.hasPhotoshop || signatures.length > 0) {
