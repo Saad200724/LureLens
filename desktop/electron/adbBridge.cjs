@@ -75,36 +75,75 @@ function parseDevicesOutput(stdout) {
 
 function parseNotificationsDump(dumpText) {
   const results = [];
-  // Split by NotificationRecord blocks
   const blocks = dumpText.split(/NotificationRecord\(/);
   const now = Date.now();
+  const seen = new Set();
+
+  const pushUnique = (contact, text, pkg, timestamp) => {
+    const cleanContact = (contact || '').trim();
+    const cleanText = (text || '').trim();
+    if (!cleanContact || !cleanText || cleanText === 'null' || cleanContact === 'null') return;
+    if (/^\d+\s+new messages?$/i.test(cleanText) || /checking for new messages/i.test(cleanText)) return;
+    const key = `${pkg}|${cleanContact}|${cleanText}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    results.push({
+      id: `adb-notif-${results.length + 1}`,
+      contact: cleanContact,
+      text: cleanText,
+      packageName: pkg,
+      timestamp,
+    });
+  };
 
   for (const block of blocks.slice(1)) {
     const pkgMatch = block.match(/pkg=([a-zA-Z0-9_.]+)/);
     const pkg = pkgMatch ? pkgMatch[1] : '';
     if (!MONITORED_PACKAGES.has(pkg)) continue;
 
-    // Extract android.title, android.conversationTitle, android.bigText, and android.text from extras
     const titleMatch = block.match(/android\.(?:conversationTitle|title)=(?:String\s*\(([^)]+)\)|([^\r\n]+))/);
-    const bigTextMatch = block.match(/android\.bigText=(?:String\s*\(([^)]+)\)|([^\r\n]+))/);
-    const textMatch = block.match(/android\.text=(?:String\s*\(([^)]+)\)|([^\r\n]+))/);
-
-    const contact = (titleMatch?.[1] || titleMatch?.[2] || '').trim();
-    const text = (bigTextMatch?.[1] || bigTextMatch?.[2] || textMatch?.[1] || textMatch?.[2] || '').trim();
-
-    if (!contact || !text || text === 'null' || contact === 'null') continue;
-    if (/^\d+\s+new messages$/i.test(text) || /checking for new messages/i.test(text)) continue;
-
+    const fallbackContact = (titleMatch?.[1] || titleMatch?.[2] || '').trim();
     const whenMatch = block.match(/when=(\d{10,13})/);
-    const timestamp = whenMatch ? Number(whenMatch[1]) : now - results.length * 1000;
+    const baseTs = whenMatch ? Number(whenMatch[1]) : now - results.length * 1000;
 
-    results.push({
-      id: `adb-notif-${results.length + 1}`,
-      contact,
-      text,
-      packageName: pkg,
-      timestamp,
-    });
+    let extractedMulti = false;
+
+    // 1. Parse MessagingStyle android.messages=[Bundle[{...}], ...]
+    const msgsSection = block.match(/android\.messages=\[([\s\S]*?)\]\s*(?:\r?\n|$)/);
+    if (msgsSection) {
+      const bundleTexts = [...msgsSection[1].matchAll(/text=([^,}\r\n]+)(?:,\s*time=(\d{10,13}))?/g)];
+      for (let i = 0; i < bundleTexts.length; i++) {
+        const msgText = bundleTexts[i][1]?.trim();
+        const msgTs = bundleTexts[i][2] ? Number(bundleTexts[i][2]) : baseTs + i * 100;
+        if (msgText) {
+          pushUnique(fallbackContact, msgText, pkg, msgTs);
+          extractedMulti = true;
+        }
+      }
+    }
+
+    // 2. Parse InboxStyle android.textLines=[...]
+    if (!extractedMulti) {
+      const linesSection = block.match(/android\.textLines=\[([\s\S]*?)\]/);
+      if (linesSection) {
+        const lines = linesSection[1].split(/,\s*(?=[A-Za-z0-9"'@])/);
+        for (let i = 0; i < lines.length; i++) {
+          const cleaned = lines[i].replace(/^["']|["']$/g, '').trim();
+          if (cleaned) {
+            pushUnique(fallbackContact, cleaned, pkg, baseTs + i * 100);
+            extractedMulti = true;
+          }
+        }
+      }
+    }
+
+    // 3. Fallback to android.bigText / android.text
+    if (!extractedMulti) {
+      const bigTextMatch = block.match(/android\.bigText=(?:String\s*\(([^)]+)\)|([^\r\n]+))/);
+      const textMatch = block.match(/android\.text=(?:String\s*\(([^)]+)\)|([^\r\n]+))/);
+      const text = (bigTextMatch?.[1] || bigTextMatch?.[2] || textMatch?.[1] || textMatch?.[2] || '').trim();
+      pushUnique(fallbackContact, text, pkg, baseTs);
+    }
   }
 
   return results;

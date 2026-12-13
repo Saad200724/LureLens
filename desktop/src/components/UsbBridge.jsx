@@ -41,6 +41,7 @@ export default function UsbBridge({ onOpenInMediaForensics }) {
   const [adbState, setAdbState] = useState({ adbInstalled: Boolean(adbApi), devices: [] });
   const [selectedSerial, setSelectedSerial] = useState('');
   const [notifications, setNotifications] = useState([]);
+  const [selectedContactKey, setSelectedContactKey] = useState('');
   const [mediaFiles, setMediaFiles] = useState([]);
   const [mediaNote, setMediaNote] = useState(null);
   const [error, setError] = useState(null);
@@ -89,9 +90,24 @@ export default function UsbBridge({ onOpenInMediaForensics }) {
         setError(res.error || 'Failed to dump notifications');
         return;
       }
-      setNotifications(res.notifications || []);
-      if ((res.notifications || []).length === 0) {
-        setError('No active WhatsApp / Telegram / Instagram notifications currently in status bar.');
+      const pulled = res.notifications || [];
+      setNotifications((prev) => {
+        const merged = [...prev];
+        const seen = new Set(prev.map((n) => `${n.packageName}|${n.contact}|${n.text}`));
+        for (const item of pulled) {
+          const k = `${item.packageName}|${item.contact}|${item.text}`;
+          if (!seen.has(k)) {
+            seen.add(k);
+            merged.push(item);
+          }
+        }
+        return merged;
+      });
+      if (pulled.length > 0 && !selectedContactKey) {
+        setSelectedContactKey(`${pulled[0].contact}::${pulled[0].packageName}`);
+      }
+      if (pulled.length === 0) {
+        setError('No active messaging notifications currently in status bar.');
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Notification dump failed');
@@ -144,25 +160,45 @@ export default function UsbBridge({ onOpenInMediaForensics }) {
     setError(null);
     if (next) {
       setNotifications(SIMULATED_USB_NOTIFICATIONS);
+      setSelectedContactKey('Unknown (@v_keller)::org.telegram.messenger');
     } else {
       setNotifications([]);
+      setSelectedContactKey('');
     }
   };
 
-  const analysisMessages = useMemo(
-    () =>
-      notifications.map((n, i) => ({
-        id: n.id || `usb-${i}`,
+  // Group notifications per person per app inbox
+  const contactInboxes = useMemo(() => {
+    const map = new Map();
+    for (const n of notifications) {
+      const key = `${n.contact}::${n.packageName}`;
+      if (!map.has(key)) {
+        map.set(key, {
+          key,
+          contact: n.contact,
+          packageName: n.packageName,
+          messages: [],
+        });
+      }
+      map.get(key).messages.push({
+        id: n.id,
         sender: 'other',
         text: n.text,
         timestamp: n.timestamp,
-      })),
-    [notifications]
-  );
+      });
+    }
+    return Array.from(map.values()).map((inbox) => ({
+      ...inbox,
+      analysis: analyzeConversation(inbox.messages),
+    }));
+  }, [notifications, sgdVersion]);
+
+  const activeInbox =
+    contactInboxes.find((c) => c.key === selectedContactKey) || contactInboxes[0] || null;
 
   const analysis = useMemo(
-    () => analyzeConversation(analysisMessages),
-    [analysisMessages, sgdVersion]
+    () => (activeInbox ? activeInbox.analysis : analyzeConversation([])),
+    [activeInbox]
   );
 
   const activeDevice = adbState.devices.find((d) => d.serial === selectedSerial);
@@ -284,27 +320,69 @@ export default function UsbBridge({ onOpenInMediaForensics }) {
             </div>
           </div>
 
-          {/* Pulled Notifications Stream */}
+          {/* Per-Person Inbox Threads */}
           <div className="border border-[#27272A] bg-[#111114] flex flex-col">
             <div className="px-4 py-2.5 border-b border-[#27272A] flex items-center justify-between text-[11px] font-mono text-[#A1A1AA]">
-              <span>EXTRACTED NOTIFICATIONS (NON-ROOTED DUMPSYS)</span>
-              <span>{notifications.length} RECORDS</span>
+              <span>PER-CONTACT INBOXES ({contactInboxes.length} PEOPLE · {notifications.length} MSGS)</span>
+              {notifications.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setNotifications([]);
+                    setSelectedContactKey('');
+                  }}
+                  className="text-[10px] text-[#52525B] hover:text-[#EF4444] cursor-pointer"
+                >
+                  CLEAR
+                </button>
+              )}
             </div>
-            <div className="p-3 space-y-2 max-h-[240px] overflow-y-auto">
-              {notifications.length === 0 ? (
+            <div className="p-3 space-y-2 max-h-[280px] overflow-y-auto">
+              {contactInboxes.length === 0 ? (
                 <div className="text-xs font-mono text-[#52525B] p-2">
                   No notifications pulled yet.
                 </div>
               ) : (
-                notifications.map((n) => (
-                  <div key={n.id} className="p-2.5 border border-[#27272A] bg-[#09090B] text-xs space-y-1">
-                    <div className="flex items-center justify-between font-mono text-[10px] text-[#A1A1AA]">
-                      <span className="text-[#FAFAFA]">{n.contact}</span>
-                      <span>{n.packageName}</span>
+                contactInboxes.map((inbox) => {
+                  const isSelected = activeInbox?.key === inbox.key;
+                  const risk = inbox.analysis.riskLevel;
+                  const riskBadge =
+                    risk === 'HIGH'
+                      ? 'border-[#EF4444]/50 bg-[#EF4444]/10 text-[#EF4444]'
+                      : risk === 'MEDIUM'
+                      ? 'border-[#F59E0B]/50 bg-[#F59E0B]/10 text-[#F59E0B]'
+                      : 'border-[#10B981]/50 bg-[#10B981]/10 text-[#10B981]';
+                  return (
+                    <div
+                      key={inbox.key}
+                      onClick={() => setSelectedContactKey(inbox.key)}
+                      className={`p-2.5 border text-xs space-y-1.5 cursor-pointer transition-colors ${
+                        isSelected
+                          ? 'border-[#FAFAFA] bg-[#18181B]'
+                          : 'border-[#27272A] bg-[#09090B] hover:border-[#3F3F46]'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between font-mono text-[11px]">
+                        <span className="text-[#FAFAFA] font-semibold">
+                          {inbox.contact}{' '}
+                          <span className="text-[#52525B] font-normal">
+                            ({inbox.packageName} · {inbox.messages.length} msgs)
+                          </span>
+                        </span>
+                        <span className={`px-1.5 py-0.5 border text-[10px] ${riskBadge}`}>
+                          {risk} ({inbox.analysis.activeDimensions}/4)
+                        </span>
+                      </div>
+                      <div className="space-y-1">
+                        {inbox.messages.map((m) => (
+                          <div key={m.id} className="text-[#A1A1AA] text-[11px] break-words">
+                            • {m.text}
+                          </div>
+                        ))}
+                      </div>
                     </div>
-                    <div className="text-[#FAFAFA]">{n.text}</div>
-                  </div>
-                ))
+                  );
+                })
               )}
             </div>
           </div>
