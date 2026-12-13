@@ -11,20 +11,22 @@ export default function Peoples({ peoples, selectedKey, onSelectKey, onDeletePer
   const [sgdVersion, setSgdVersion] = useState(0);
 
   const filtered = useMemo(() => {
-    return (peoples || []).filter((p) => {
-      if (platformFilter !== 'All' && p.platform !== platformFilter) return false;
-      if (search.trim() && !p.contact.toLowerCase().includes(search.trim().toLowerCase())) return false;
-      return true;
-    });
-  }, [peoples, platformFilter, search]);
+    return (peoples || [])
+      .filter((p) => {
+        if (platformFilter !== 'All' && p.platform !== platformFilter) return false;
+        if (search.trim() && !p.contact.toLowerCase().includes(search.trim().toLowerCase())) return false;
+        return true;
+      })
+      .map((p) => ({
+        ...p,
+        liveAnalysis: analyzeConversation(p.messages || []),
+      }));
+  }, [peoples, platformFilter, search, sgdVersion]);
 
   const activePerson =
     filtered.find((p) => p.key === selectedKey) || filtered[0] || null;
 
-  const analysis = useMemo(() => {
-    if (!activePerson) return analyzeConversation([]);
-    return analyzeConversation(activePerson.messages || []);
-  }, [activePerson, sgdVersion]);
+  const analysis = activePerson ? activePerson.liveAnalysis : analyzeConversation([]);
 
   return (
     <div className="flex flex-col h-full">
@@ -92,7 +94,7 @@ export default function Peoples({ peoples, selectedKey, onSelectKey, onDeletePer
             <div className="grid grid-cols-1 gap-2">
               {filtered.map((person) => {
                 const isSelected = activePerson?.key === person.key;
-                const a = person.analysis || {};
+                const a = person.liveAnalysis || person.analysis || {};
                 const risk = a.riskLevel || 'LOW';
                 const threatPct = Math.max(a.compositeScore || 0, Math.round((a.ml?.mlProbability || 0) * 100));
                 const badgeCls =

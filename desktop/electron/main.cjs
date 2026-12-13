@@ -4,6 +4,8 @@ const path = require('node:path');
 const { registerAdbHandlers } = require('./adbBridge.cjs');
 
 const syncedExtThreads = new Map();
+const deletedTimestamps = new Map();
+let clearedAllAt = 0;
 let mainWin = null;
 
 function startExtensionLoopbackServer() {
@@ -11,16 +13,34 @@ function startExtensionLoopbackServer() {
     if (req.method === 'POST' && req.url === '/ingest') {
       let body = '';
       req.on('data', (chunk) => {
-        if (body.length < 1024 * 1024) body += chunk;
+        if (body.length < 2 * 1024 * 1024) body += chunk;
       });
       req.on('end', () => {
         try {
-          const thread = JSON.parse(body);
-          if (thread && thread.key && Array.isArray(thread.messages)) {
-            syncedExtThreads.set(thread.key, thread);
-            if (mainWin && !mainWin.isDestroyed()) {
-              mainWin.webContents.send('ext:threadsUpdated', Array.from(syncedExtThreads.values()));
+          const parsed = JSON.parse(body);
+          const incoming = Array.isArray(parsed?.threads)
+            ? parsed.threads
+            : parsed?.key && Array.isArray(parsed.messages)
+            ? [parsed]
+            : [];
+
+          let changed = false;
+          for (const t of incoming) {
+            if (!t || !t.key || !Array.isArray(t.messages)) continue;
+            const ts = Number(t.updatedAt) || Date.now();
+            if (ts <= clearedAllAt) continue;
+            const deletedAt = deletedTimestamps.get(t.key) || 0;
+            if (ts <= deletedAt) continue;
+
+            const prev = syncedExtThreads.get(t.key);
+            if (!prev || ts > (Number(prev.updatedAt) || 0)) {
+              syncedExtThreads.set(t.key, { ...t, updatedAt: ts });
+              changed = true;
             }
+          }
+
+          if (changed && mainWin && !mainWin.isDestroyed()) {
+            mainWin.webContents.send('ext:threadsUpdated', Array.from(syncedExtThreads.values()));
           }
           res.writeHead(200, { 'Content-Type': 'application/json' });
           res.end('{"ok":true}');
@@ -90,6 +110,21 @@ function createWindow() {
 app.whenReady().then(() => {
   registerAdbHandlers();
   ipcMain.handle('ext:getThreads', () => Array.from(syncedExtThreads.values()));
+  ipcMain.handle('ext:clearThreads', () => {
+    clearedAllAt = Date.now();
+    syncedExtThreads.clear();
+    return true;
+  });
+  ipcMain.handle('ext:removeThread', (_event, contactOrKey) => {
+    const now = Date.now();
+    for (const [k, v] of syncedExtThreads.entries()) {
+      if (k === contactOrKey || v.contact === contactOrKey) {
+        deletedTimestamps.set(k, now);
+        syncedExtThreads.delete(k);
+      }
+    }
+    return true;
+  });
   startExtensionLoopbackServer();
   createWindow();
 

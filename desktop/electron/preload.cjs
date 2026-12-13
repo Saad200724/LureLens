@@ -15,6 +15,8 @@ contextBridge.exposeInMainWorld('lurelensAdb', {
 
 contextBridge.exposeInMainWorld('lurelensExt', {
   getThreads: () => ipcRenderer.invoke('ext:getThreads'),
+  clearThreads: () => ipcRenderer.invoke('ext:clearThreads'),
+  removeThread: (contactOrKey) => ipcRenderer.invoke('ext:removeThread', contactOrKey),
   onThreadsUpdated: (cb) => {
     const handler = (_event, threads) => cb(threads);
     ipcRenderer.on('ext:threadsUpdated', handler);

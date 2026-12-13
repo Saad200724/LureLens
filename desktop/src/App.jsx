@@ -28,6 +28,7 @@ export default function App() {
   const [selectedPersonKey, setSelectedPersonKey] = useState('');
   const [alertModal, setAlertModal] = useState(null);
   const snoozedUntilRef = useRef(new Map());
+  const lastExtUpdatedRef = useRef(new Map());
 
   const handlePersonIngest = ({ contact, platform, messages }) => {
     const { list, entry } = upsertPerson({ contact, platform, messages });
@@ -57,11 +58,16 @@ export default function App() {
     const syncList = (threads) => {
       if (!Array.isArray(threads)) return;
       threads.forEach((t) => {
-        handlePersonIngest({
-          contact: t.contact || t.host,
-          platform: t.host,
-          messages: t.messages || [],
-        });
+        const ts = Number(t.updatedAt) || 0;
+        const prevTs = lastExtUpdatedRef.current.get(t.key) || 0;
+        if (ts > prevTs) {
+          lastExtUpdatedRef.current.set(t.key, ts || Date.now());
+          handlePersonIngest({
+            contact: t.contact || t.host,
+            platform: t.host,
+            messages: t.messages || [],
+          });
+        }
       });
     };
 
@@ -159,8 +165,18 @@ export default function App() {
             peoples={peoples}
             selectedKey={selectedPersonKey}
             onSelectKey={setSelectedPersonKey}
-            onDeletePerson={(k) => setPeoples(removePerson(k))}
-            onClearAll={() => setPeoples(clearAllPeoples())}
+            onDeletePerson={(k) => {
+              const target = peoples.find((p) => p.key === k);
+              if (target) {
+                window.lurelensExt?.removeThread(target.contact);
+              }
+              setPeoples(removePerson(k));
+            }}
+            onClearAll={() => {
+              window.lurelensExt?.clearThreads();
+              lastExtUpdatedRef.current.clear();
+              setPeoples(clearAllPeoples());
+            }}
           />
         )}
       </main>

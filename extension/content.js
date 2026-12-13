@@ -5,15 +5,21 @@
   let isExpanded = false;
   let debounceTimer = null;
   let latestMessages = [];
+  let lastSentFingerprint = '';
+  let lastSentAt = 0;
+
+  function cleanContactName(raw) {
+    return (raw || '').replace(/^Conversation with\s+/i, '').trim();
+  }
 
   function extractContactTitle() {
     const host = window.location.hostname;
     if (host.includes('whatsapp.com')) {
       const el = document.querySelector('#main header [title], #main header span[dir="auto"]');
-      if (el && el.textContent.trim()) return el.textContent.trim();
+      if (el && el.textContent.trim()) return cleanContactName(el.textContent);
     } else if (host.includes('telegram.org')) {
       const el = document.querySelector('.TopBar .peer-title, .chat-info .peer-title, .top .title');
-      if (el && el.textContent.trim()) return el.textContent.trim();
+      if (el && el.textContent.trim()) return cleanContactName(el.textContent);
     } else if (host.includes('messenger.com') || host.includes('facebook.com')) {
       const mainEl = document.querySelector('[role="main"]');
       if (mainEl) {
@@ -22,8 +28,7 @@
         for (const el of candidates) {
           const r = el.getBoundingClientRect();
           if (r.height === 0 || r.top < mainRect.top || r.top > mainRect.top + 76) continue;
-          let txt = el.textContent ? el.textContent.trim() : '';
-          txt = txt.replace(/^Conversation with\s+/i, '').trim();
+          const txt = cleanContactName(el.textContent);
           if (
             txt.length >= 2 &&
             txt.length <= 48 &&
@@ -34,7 +39,7 @@
         }
       }
       if (document.title && document.title.includes('|')) {
-        const part = document.title.split('|')[0].trim();
+        const part = cleanContactName(document.title.split('|')[0]);
         if (part && !/messenger|facebook/i.test(part)) return part;
       }
     } else if (host.includes('instagram.com')) {
@@ -42,14 +47,14 @@
       for (const el of els) {
         const r = el.getBoundingClientRect();
         if (r.height === 0 || r.top > 85 || r.left < 320) continue;
-        const txt = el.textContent ? el.textContent.trim() : '';
+        const txt = cleanContactName(el.textContent);
         if (txt.length >= 2 && txt.length <= 48 && !/^(active|instagram|messages|requests)$/i.test(txt)) {
           return txt;
         }
       }
     } else if (host.includes('discord.com')) {
       const el = document.querySelector('h1[class*="title"], [class*="titleWrapper"] h1');
-      if (el && el.textContent.trim()) return el.textContent.trim();
+      if (el && el.textContent.trim()) return cleanContactName(el.textContent);
     }
     return host;
   }
@@ -111,74 +116,141 @@
     } else if (host.includes('messenger.com') || host.includes('facebook.com')) {
       const mainEl = document.querySelector('[role="main"]') || document.body;
       const mainRect = mainEl.getBoundingClientRect();
-      const compEl = mainEl.querySelector('[role="complementary"]') || document.querySelector('[role="complementary"]');
-      const compRect = compEl ? compEl.getBoundingClientRect() : null;
-      const chatLeft = Math.max(mainRect.left, 320);
-      const chatRight = compRect && compRect.width > 100 && compRect.left > chatLeft + 200 ? compRect.left : mainRect.right;
-      const midX = (chatLeft + chatRight) / 2;
-
-      const nodes = mainEl.querySelectorAll('[dir="auto"]');
+      const rows = mainEl.querySelectorAll('[role="row"]');
       const seen = new Set();
       const uiNoise = /^(Enter|Send|Message|Messages|Compose|Edited|You sent|Sent \d|Delivered|Seen|Active now|End-to-end encrypted|Profile|Mute|Search|Chat info|Customize chat|Media & files|Privacy & support|Audio call|Video call|Call back|Call again|Learn more|\d{1,2}:\d{2}\s?(AM|PM)?)$/i;
+      const domainRe = /^[a-z0-9-]+(\.[a-z0-9-]+)+$/i;
 
-      nodes.forEach((node, idx) => {
-        if (node.closest('[role="textbox"], [contenteditable="true"], [role="complementary"], [role="navigation"], header, [role="dialog"]')) return;
-        const text = node.innerText ? node.innerText.trim() : '';
-        if (!text || text.length < 2) return;
-        if (
-          uiNoise.test(text) ||
-          /end-to-end encryption|you replied to|replied to you|learn more|reacted .* to your message/i.test(text)
-        ) {
-          return;
+      let msgIdx = 0;
+      rows.forEach((row) => {
+        if (row.closest('[role="complementary"], [role="navigation"], header, [role="dialog"]')) return;
+        const rowRect = row.getBoundingClientRect();
+        if (rowRect.height === 0 || rowRect.width === 0) return;
+
+        const rowText = row.innerText || '';
+        const isReplyRow = /replied to/i.test(rowText);
+        const leafNodes = Array.from(row.querySelectorAll('[dir="auto"]')).filter(
+          (n) => !n.querySelector('[dir="auto"]')
+        );
+
+        const rowBubbles = [];
+        for (const node of leafNodes) {
+          if (node.closest('[role="textbox"], [contenteditable="true"], [role="complementary"], [role="navigation"], header, [role="dialog"]')) continue;
+          let cur = node.parentElement;
+          let insideReplyQuote = false;
+          while (cur && cur !== row) {
+            const aria = cur.getAttribute('aria-label') || '';
+            if (/replied/i.test(aria) || cur.tagName === 'BLOCKQUOTE') {
+              insideReplyQuote = true;
+              break;
+            }
+            cur = cur.parentElement;
+          }
+          if (insideReplyQuote) continue;
+
+          const text = node.innerText ? node.innerText.trim() : '';
+          if (!text || text.length < 2) continue;
+          if (
+            uiNoise.test(text) ||
+            /end-to-end encryption|you replied to|replied to you|replied to |learn more|reacted .* to your message/i.test(text)
+          ) {
+            continue;
+          }
+
+          const rect = node.getBoundingClientRect();
+          if (
+            rect.height === 0 ||
+            rect.top < mainRect.top + 68 ||
+            rect.bottom > window.innerHeight - 58
+          ) {
+            continue;
+          }
+
+          rowBubbles.push({ node, text, rect });
         }
-        const rect = node.getBoundingClientRect();
-        if (
-          rect.height === 0 ||
-          rect.top < mainRect.top + 68 ||
-          rect.bottom > window.innerHeight - 58 ||
-          rect.left < chatLeft ||
-          rect.right > chatRight + 10
-        ) {
-          return;
+
+        // If row has a reply header ("replied to") and 2+ bubbles without aria markers, skip the first (quoted preview) bubble
+        const startIdx = isReplyRow && rowBubbles.length >= 2 ? 1 : 0;
+        for (let i = startIdx; i < rowBubbles.length; i++) {
+          const { node, text, rect } = rowBubbles[i];
+          const prevText = messages.length > 0 ? messages[messages.length - 1].text.toLowerCase() : '';
+          if (domainRe.test(text)) {
+            const anchor = node.closest('a');
+            const isPreviewCard = anchor && (anchor.innerText || '').includes('\n');
+            if (isPreviewCard || prevText.includes(text.toLowerCase())) continue;
+          }
+
+          const dedupe = `${Math.round(rect.top)}:${text}`;
+          if (seen.has(dedupe)) continue;
+          seen.add(dedupe);
+
+          const leftGap = Math.max(0, rect.left - rowRect.left);
+          const rightGap = Math.max(0, rowRect.right - rect.right);
+          const isMe = leftGap > rightGap + 16;
+
+          messages.push({
+            id: `msg-dom-${msgIdx++}`,
+            sender: isMe ? 'me' : 'other',
+            text,
+            timestamp: Date.now(),
+          });
         }
-        const dedupe = `${Math.round(rect.top)}:${text}`;
-        if (seen.has(dedupe)) return;
-        seen.add(dedupe);
-        const centerX = rect.left + rect.width / 2;
-        const isMe = centerX > midX;
-        messages.push({
-          id: `msg-dom-${idx}`,
-          sender: isMe ? 'me' : 'other',
-          text,
-          timestamp: Date.now() - (nodes.length - idx) * 30000,
-        });
       });
+
+      // Backfill monotonic timestamps so burst detector sees clean spacing
+      for (let i = 0; i < messages.length; i++) {
+        messages[i].timestamp = Date.now() - (messages.length - i) * 30000;
+      }
     } else if (host.includes('instagram.com')) {
       if (!window.location.pathname.startsWith('/direct')) return [];
       const chatLeft = 340;
       const chatRight = window.innerWidth;
-      const midX = (chatLeft + chatRight) / 2;
-      const nodes = document.querySelectorAll('[dir="auto"]');
+      const fallbackMidX = (chatLeft + chatRight) / 2;
+      const nodes = Array.from(document.querySelectorAll('[dir="auto"]')).filter(
+        (n) => !n.querySelector('[dir="auto"]')
+      );
       const seen = new Set();
+      const domainRe = /^[a-z0-9-]+(\.[a-z0-9-]+)+$/i;
+
       nodes.forEach((node, idx) => {
         if (node.closest('[role="textbox"], [contenteditable="true"], nav, header')) return;
         const text = node.innerText ? node.innerText.trim() : '';
         if (!text || text.length < 2) return;
-        if (/^(Seen \d|Active \d|You replied|Message\.\.\.|Send|Audio call|Video call)$/i.test(text)) return;
+        if (/^(Seen\b|Active\b|You replied|Message\.\.\.|Send|Audio call|Video call)/i.test(text)) return;
+
         const rect = node.getBoundingClientRect();
-        if (rect.height === 0 || rect.top < 76 || rect.bottom > window.innerHeight - 60 || rect.left < chatLeft) return;
+        if (rect.height === 0 || rect.top < 76 || rect.bottom > window.innerHeight - 60 || rect.left < 320) return;
+
+        const prevText = messages.length > 0 ? messages[messages.length - 1].text.toLowerCase() : '';
+        if (domainRe.test(text) && prevText.includes(text.toLowerCase())) return;
+
         const dedupe = `${Math.round(rect.top)}:${text}`;
         if (seen.has(dedupe)) return;
         seen.add(dedupe);
-        const centerX = rect.left + rect.width / 2;
-        const isMe = centerX > midX;
+
+        const row = node.closest('[role="row"]');
+        const rowRect = row ? row.getBoundingClientRect() : null;
+        let isMe;
+        if (rowRect && rowRect.width > 200) {
+          const leftGap = Math.max(0, rect.left - rowRect.left);
+          const rightGap = Math.max(0, rowRect.right - rect.right);
+          isMe = leftGap > rightGap + 16;
+        } else {
+          const centerX = rect.left + rect.width / 2;
+          isMe = centerX > fallbackMidX;
+        }
+
         messages.push({
           id: `ig-dom-${idx}`,
           sender: isMe ? 'me' : 'other',
           text,
-          timestamp: Date.now() - (nodes.length - idx) * 30000,
+          timestamp: Date.now(),
         });
       });
+
+      for (let i = 0; i < messages.length; i++) {
+        messages[i].timestamp = Date.now() - (messages.length - i) * 30000;
+      }
     } else if (host.includes('discord.com')) {
       const nodes = document.querySelectorAll('[id^="message-content-"]');
       nodes.forEach((node, idx) => {
@@ -315,7 +387,19 @@
     const analysis = window.LureLensEngine.analyzeConversation(messages);
     const contact = extractContactTitle();
 
-    if (messages.length > 0 && typeof chrome !== 'undefined' && chrome.runtime?.sendMessage) {
+    const lastMsg = messages[messages.length - 1];
+    const fp = `${contact}|${messages.length}|${lastMsg?.text || ''}|${lastMsg?.sender || ''}`;
+    const now = Date.now();
+
+    if (
+      messages.length > 0 &&
+      contact !== window.location.hostname &&
+      (fp !== lastSentFingerprint || now - lastSentAt > 15000) &&
+      typeof chrome !== 'undefined' &&
+      chrome.runtime?.sendMessage
+    ) {
+      lastSentFingerprint = fp;
+      lastSentAt = now;
       try {
         chrome.runtime.sendMessage({
           type: 'LURELENS_THREAD_UPDATE',
@@ -323,7 +407,7 @@
             key: `${window.location.hostname}::${contact}`,
             host: window.location.hostname,
             contact,
-            updatedAt: Date.now(),
+            updatedAt: now,
             messages: messages.slice(-50),
             analysis,
           },
