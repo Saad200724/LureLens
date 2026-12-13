@@ -1,9 +1,57 @@
-const { app, BrowserWindow, session } = require('electron');
+const { app, BrowserWindow, session, ipcMain } = require('electron');
+const http = require('node:http');
 const path = require('node:path');
 const { registerAdbHandlers } = require('./adbBridge.cjs');
 
+const syncedExtThreads = new Map();
+let mainWin = null;
+
+function startExtensionLoopbackServer() {
+  const server = http.createServer((req, res) => {
+    if (req.method === 'POST' && req.url === '/ingest') {
+      let body = '';
+      req.on('data', (chunk) => {
+        if (body.length < 1024 * 1024) body += chunk;
+      });
+      req.on('end', () => {
+        try {
+          const thread = JSON.parse(body);
+          if (thread && thread.key && Array.isArray(thread.messages)) {
+            syncedExtThreads.set(thread.key, thread);
+            if (mainWin && !mainWin.isDestroyed()) {
+              mainWin.webContents.send('ext:threadsUpdated', Array.from(syncedExtThreads.values()));
+            }
+          }
+          res.writeHead(200, { 'Content-Type': 'application/json' });
+          res.end('{"ok":true}');
+        } catch {
+          res.writeHead(400);
+          res.end('{"ok":false}');
+        }
+      });
+      return;
+    }
+
+    if (req.method === 'GET' && req.url === '/threads') {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify(Array.from(syncedExtThreads.values())));
+      return;
+    }
+
+    res.writeHead(404);
+    res.end();
+  });
+
+  server.listen(47291, '127.0.0.1', () => {
+    // Strictly loopback only
+  });
+  server.on('error', () => {
+    // Ignore if another instance already bound 47291
+  });
+}
+
 function createWindow() {
-  const win = new BrowserWindow({
+  mainWin = new BrowserWindow({
     width: 1380,
     height: 860,
     minWidth: 1100,
@@ -33,14 +81,16 @@ function createWindow() {
   });
 
   if (process.env.VITE_DEV_SERVER_URL) {
-    win.loadURL(process.env.VITE_DEV_SERVER_URL);
+    mainWin.loadURL(process.env.VITE_DEV_SERVER_URL);
   } else {
-    win.loadFile(path.join(__dirname, '../dist/index.html'));
+    mainWin.loadFile(path.join(__dirname, '../dist/index.html'));
   }
 }
 
 app.whenReady().then(() => {
   registerAdbHandlers();
+  ipcMain.handle('ext:getThreads', () => Array.from(syncedExtThreads.values()));
+  startExtensionLoopbackServer();
   createWindow();
 
   app.on('activate', () => {

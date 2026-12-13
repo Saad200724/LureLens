@@ -12,3 +12,12 @@ contextBridge.exposeInMainWorld('lurelensAdb', {
   listMedia: (serial) => ipcRenderer.invoke('adb:listMedia', serial),
   pullFile: (serial, remotePath) => ipcRenderer.invoke('adb:pullFile', serial, remotePath),
 });
+
+contextBridge.exposeInMainWorld('lurelensExt', {
+  getThreads: () => ipcRenderer.invoke('ext:getThreads'),
+  onThreadsUpdated: (cb) => {
+    const handler = (_event, threads) => cb(threads);
+    ipcRenderer.on('ext:threadsUpdated', handler);
+    return () => ipcRenderer.removeListener('ext:threadsUpdated', handler);
+  },
+});

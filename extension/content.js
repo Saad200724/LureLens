@@ -6,6 +6,27 @@
   let debounceTimer = null;
   let latestMessages = [];
 
+  function extractContactTitle() {
+    const host = window.location.hostname;
+    if (host.includes('whatsapp.com')) {
+      const el = document.querySelector('#main header [title], #main header span[dir="auto"]');
+      if (el && el.textContent.trim()) return el.textContent.trim();
+    } else if (host.includes('telegram.org')) {
+      const el = document.querySelector('.TopBar .peer-title, .chat-info .peer-title, .top .title');
+      if (el && el.textContent.trim()) return el.textContent.trim();
+    } else if (host.includes('messenger.com') || host.includes('facebook.com')) {
+      const el = document.querySelector('[role="main"] h1, [role="main"] [role="heading"] span');
+      if (el && el.textContent.trim()) return el.textContent.trim();
+    } else if (host.includes('instagram.com')) {
+      const el = document.querySelector('main header a, main [role="heading"]');
+      if (el && el.textContent.trim()) return el.textContent.trim();
+    } else if (host.includes('discord.com')) {
+      const el = document.querySelector('h1[class*="title"], [class*="titleWrapper"] h1');
+      if (el && el.textContent.trim()) return el.textContent.trim();
+    }
+    return host;
+  }
+
   function extractMessagesFromDOM() {
     const host = window.location.hostname;
     const messages = [];
@@ -222,6 +243,25 @@
     const messages = extractMessagesFromDOM();
     latestMessages = messages;
     const analysis = window.LureLensEngine.analyzeConversation(messages);
+    const contact = extractContactTitle();
+
+    if (messages.length > 0 && typeof chrome !== 'undefined' && chrome.runtime?.sendMessage) {
+      try {
+        chrome.runtime.sendMessage({
+          type: 'LURELENS_THREAD_UPDATE',
+          thread: {
+            key: `${window.location.hostname}::${contact}`,
+            host: window.location.hostname,
+            contact,
+            updatedAt: Date.now(),
+            messages: messages.slice(-50),
+            analysis,
+          },
+        });
+      } catch {
+        // Ignore extension context invalidated on reload
+      }
+    }
     const shadow = ensureShadowUI();
 
     const dot = shadow.getElementById('ll-dot');

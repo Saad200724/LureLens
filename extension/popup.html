@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>LureLens Guard</title>
+    <style>
+      * { box-sizing: border-box; margin: 0; padding: 0; }
+      body {
+        width: 340px;
+        background: #09090B;
+        color: #FAFAFA;
+        font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+        font-size: 11px;
+      }
+      .header {
+        padding: 10px 12px;
+        background: #111114;
+        border-bottom: 1px solid #27272A;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+      }
+      .brand { display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: 12px; }
+      .brand img { width: 20px; height: 20px; border: 1px solid #27272A; }
+      .badge { padding: 2px 6px; border: 1px solid #10B98166; background: #10B9811A; color: #10B981; font-size: 9px; }
+      .status {
+        padding: 7px 12px;
+        border-bottom: 1px solid #27272A;
+        display: flex;
+        justify-content: space-between;
+        color: #A1A1AA;
+        font-size: 10px;
+      }
+      .list { max-height: 280px; overflow-y: auto; padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; }
+      .card { background: #111114; border: 1px solid #27272A; padding: 8px 10px; }
+      .card-top { display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px; }
+      .name { font-weight: 600; color: #FAFAFA; max-width: 190px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .risk-LOW { color: #10B981; }
+      .risk-MEDIUM { color: #F59E0B; }
+      .risk-HIGH { color: #EF4444; }
+      .meta { color: #52525B; font-size: 10px; }
+      .empty { color: #52525B; text-align: center; padding: 24px 8px; border: 1px dashed #27272A; }
+    </style>
+  </head>
+  <body>
+    <div class="header">
+      <div class="brand">
+        <img src="icons/icon48.png" alt="LureLens" />
+        <span>LureLens Guard</span>
+      </div>
+      <span class="badge">0 KB CLOUD</span>
+    </div>
+    <div class="status">
+      <span id="desktop-status">Desktop .exe: Checking...</span>
+      <span id="thread-count">0 Threads</span>
+    </div>
+    <div class="list" id="thread-list">
+      <div class="empty">Open WhatsApp Web, Messenger, Instagram, Telegram, or Discord to monitor threads locally.</div>
+    </div>
+    <script src="popup.js"></script>
+  </body>
+</html>

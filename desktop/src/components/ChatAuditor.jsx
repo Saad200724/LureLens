@@ -1,5 +1,5 @@
-import React, { useMemo, useRef, useState } from 'react';
-import { Upload, Download, FileText, Trash2, History } from 'lucide-react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { Upload, Download, FileText, Trash2, History, Globe } from 'lucide-react';
 import { analyzeConversation } from '@core/engine.js';
 import TelemetryPanel from './TelemetryPanel.jsx';
 
@@ -131,8 +131,36 @@ export default function ChatAuditor() {
   const [sgdVersion, setSgdVersion] = useState(0);
   const [vault, setVault] = useState(() => loadVault());
   const [flaggedOnly, setFlaggedOnly] = useState(false);
+  const [extThreads, setExtThreads] = useState([]);
 
   const fileInputRef = useRef(null);
+
+  useEffect(() => {
+    const extApi = typeof window !== 'undefined' ? window.lurelensExt : null;
+    if (!extApi) return;
+    extApi.getThreads().then((list) => {
+      if (Array.isArray(list)) setExtThreads(list);
+    });
+    const unsub = extApi.onThreadsUpdated((list) => {
+      if (Array.isArray(list)) setExtThreads(list);
+    });
+    return () => unsub?.();
+  }, []);
+
+  const loadExtThread = (thread) => {
+    setError(null);
+    setFileName(`${thread.contact} (${thread.host})`);
+    setFormatLabel('Live Chrome Extension');
+    setRawMessages(
+      (thread.messages || []).map((m, idx) => ({
+        id: m.id || `ext-${idx}`,
+        rawSender: m.sender === 'me' ? 'Me' : thread.contact,
+        text: m.text,
+        timestamp: m.timestamp || Date.now(),
+      }))
+    );
+    setMeParticipant('Me');
+  };
 
   const participants = useMemo(() => {
     const set = new Set(rawMessages.map((m) => m.rawSender));
@@ -350,6 +378,30 @@ export default function ChatAuditor() {
           {error && (
             <div className="mb-3 p-3 border border-[#EF4444]/40 bg-[#EF4444]/10 text-xs font-mono text-[#EF4444]">
               {error}
+            </div>
+          )}
+
+          {extThreads.length > 0 && (
+            <div className="mb-3 border border-[#10B981]/30 bg-[#111114]">
+              <div className="px-3 py-1.5 border-b border-[#27272A] flex items-center justify-between text-[10px] font-mono text-[#10B981]">
+                <span className="flex items-center gap-1.5">
+                  <Globe className="w-3 h-3" />
+                  LIVE CHROME EXTENSION CRAWL (127.0.0.1:47291)
+                </span>
+                <span>{extThreads.length} ACTIVE</span>
+              </div>
+              <div className="flex flex-wrap gap-1.5 p-2">
+                {extThreads.map((t) => (
+                  <button
+                    key={t.key}
+                    type="button"
+                    onClick={() => loadExtThread(t)}
+                    className="px-2.5 py-1 text-[11px] font-mono border border-[#27272A] bg-[#09090B] hover:border-[#FAFAFA] text-[#FAFAFA] cursor-pointer"
+                  >
+                    {t.contact} <span className="text-[#52525B]">({t.messages?.length || 0})</span>
+                  </button>
+                ))}
+              </div>
             </div>
           )}
 
