@@ -1,0 +1,20 @@
+{
+  "manifest_version": 3,
+  "name": "LureLens Passive Guard",
+  "version": "1.0.0",
+  "description": "100% local-first, zero-cloud behavioral social-engineering & honeytrap forensics guard for WhatsApp Web and Telegram Web.",
+  "permissions": [],
+  "content_scripts": [
+    {
+      "matches": [
+        "https://web.whatsapp.com/*",
+        "https://web.telegram.org/*"
+      ],
+      "js": [
+        "engine-bundle.js",
+        "content.js"
+      ],
+      "run_at": "document_idle"
+    }
+  ]
+}
