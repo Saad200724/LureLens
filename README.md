@@ -4,3 +4,6 @@
 
 - **Zero Cloud APIs & Zero LLM Calls** - deterministic behavioral math and binary/pixel forensics.
 - **Zero Telemetry & Zero External Network Requests** - verified at the browser CSP, Electron session, and Android Manifest permission levels.
+## Core Engines (`core/`)
+- `core/engine.js`: 5-signal behavioral math (Asymmetry Ratio, Burstiness, Platform-Hopping Velocity, Secrecy/Coercion, and 4-Dimension AND-Fusion).
+- `core/imageForensics.js`: `DataView` JPEG/PNG marker & AI signature parser + HTML5 Canvas 15x Error Level Analysis (ELA).
