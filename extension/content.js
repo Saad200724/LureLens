@@ -59,6 +59,46 @@
           timestamp: idx * 30000,
         });
       });
+    } else if (host.includes('messenger.com') || host.includes('facebook.com')) {
+      const nodes = document.querySelectorAll('[role="row"] [dir="auto"]');
+      nodes.forEach((node, idx) => {
+        const text = node.innerText ? node.innerText.trim() : '';
+        if (!text) return;
+        const row = node.closest('[role="row"]');
+        const isMe = row ? row.innerHTML.includes('You sent') || getComputedStyle(node).textAlign === 'right' : false;
+        messages.push({
+          id: `msg-dom-${idx}`,
+          sender: isMe ? 'me' : 'other',
+          text,
+          timestamp: idx * 30000,
+        });
+      });
+    } else if (host.includes('instagram.com')) {
+      const nodes = document.querySelectorAll('[role="listbox"] [dir="auto"], main [role="row"] [dir="auto"]');
+      nodes.forEach((node, idx) => {
+        const text = node.innerText ? node.innerText.trim() : '';
+        if (!text) return;
+        const rect = node.getBoundingClientRect();
+        const isMe = rect.left > window.innerWidth * 0.55;
+        messages.push({
+          id: `ig-dom-${idx}`,
+          sender: isMe ? 'me' : 'other',
+          text,
+          timestamp: idx * 30000,
+        });
+      });
+    } else if (host.includes('discord.com')) {
+      const nodes = document.querySelectorAll('[id^="message-content-"]');
+      nodes.forEach((node, idx) => {
+        const text = node.innerText ? node.innerText.trim() : '';
+        if (!text) return;
+        messages.push({
+          id: `dc-dom-${idx}`,
+          sender: 'other',
+          text,
+          timestamp: idx * 30000,
+        });
+      });
     }
 
     return messages;

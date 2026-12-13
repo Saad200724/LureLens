@@ -6,8 +6,17 @@ const { ipcMain } = require('electron');
 
 const MONITORED_PACKAGES = new Set([
   'com.whatsapp',
+  'com.whatsapp.w4b',
+  'com.facebook.orca',
+  'com.facebook.mlite',
+  'com.viber.voip',
   'org.telegram.messenger',
+  'org.thunderdog.challegram',
   'com.instagram.android',
+  'org.thoughtcrime.securesms',
+  'com.discord',
+  'com.snapchat.android',
+  'com.google.android.apps.messaging',
 ]);
 
 function resolveAdbBinary() {
@@ -75,12 +84,13 @@ function parseNotificationsDump(dumpText) {
     const pkg = pkgMatch ? pkgMatch[1] : '';
     if (!MONITORED_PACKAGES.has(pkg)) continue;
 
-    // Extract android.title and android.text from extras
-    const titleMatch = block.match(/android\.title=(?:String\s*\(([^)]+)\)|([^\r\n]+))/);
+    // Extract android.title, android.conversationTitle, android.bigText, and android.text from extras
+    const titleMatch = block.match(/android\.(?:conversationTitle|title)=(?:String\s*\(([^)]+)\)|([^\r\n]+))/);
+    const bigTextMatch = block.match(/android\.bigText=(?:String\s*\(([^)]+)\)|([^\r\n]+))/);
     const textMatch = block.match(/android\.text=(?:String\s*\(([^)]+)\)|([^\r\n]+))/);
 
     const contact = (titleMatch?.[1] || titleMatch?.[2] || '').trim();
-    const text = (textMatch?.[1] || textMatch?.[2] || '').trim();
+    const text = (bigTextMatch?.[1] || bigTextMatch?.[2] || textMatch?.[1] || textMatch?.[2] || '').trim();
 
     if (!contact || !text || text === 'null' || contact === 'null') continue;
     if (/^\d+\s+new messages$/i.test(text) || /checking for new messages/i.test(text)) continue;

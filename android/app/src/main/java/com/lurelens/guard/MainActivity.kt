@@ -303,7 +303,7 @@ fun LureLensWorkbenchScreen() {
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = if (listenerEnabled) "Monitoring WhatsApp, Telegram & Instagram" else "Enable Notification Access to Guard Chats",
+                            text = if (listenerEnabled) "Monitoring WhatsApp, Messenger, Viber, Telegram & IG" else "Enable Notification Access to Guard Chats",
                             fontSize = 12.sp,
                             color = TextPrimary,
                             maxLines = 1,
@@ -387,7 +387,7 @@ private fun GuardTabContent(
                         fontWeight = FontWeight.Medium
                     )
                     Text(
-                        text = "LureLens analyzes incoming WhatsApp, Telegram, and Instagram notifications completely on-device. You will only receive an alert if a contact crosses 3 of 4 manipulation signals.",
+                        text = "LureLens analyzes incoming WhatsApp, Messenger, Viber, Telegram, Signal, and Instagram notifications completely on-device. You will only receive an alert if a contact crosses 3 of 4 manipulation signals.",
                         color = TextSecondary,
                         fontSize = 12.sp,
                         lineHeight = 18.sp
