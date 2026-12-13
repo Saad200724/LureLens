@@ -10,6 +10,7 @@ function createWindow() {
     minHeight: 700,
     backgroundColor: '#09090B',
     title: 'LureLens v1.0 // Local Forensics Workbench',
+    icon: path.join(__dirname, '../public/logo.jpg'),
     autoHideMenuBar: true,
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),

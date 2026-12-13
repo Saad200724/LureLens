@@ -348,6 +348,16 @@ export default function ChatAuditor() {
                   Supports [DD/MM/YY, HH:MM] Name: Message, DD/MM/YYYY, HH:MM - Name: Message, and
                   Telegram Desktop result.json exports. 100% parsed in local memory.
                 </p>
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    loadSampleWhatsApp();
+                  }}
+                  className="mt-4 px-3 py-1.5 text-xs font-mono border border-[#27272A] bg-[#18181B] hover:border-[#52525B] text-[#FAFAFA] cursor-pointer"
+                >
+                  Load Realistic Sample WhatsApp Audit (.txt)
+                </button>
               </div>
 
               {vault.length > 0 && (

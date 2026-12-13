@@ -207,6 +207,12 @@ export default function UsbBridge({ onOpenInMediaForensics }) {
       <div className="flex-1 grid grid-cols-1 lg:grid-cols-12 min-h-0">
         {/* Left Pane: Device Card, Actions, Notifications & Media */}
         <div className="lg:col-span-7 flex flex-col min-h-0 bg-[#09090B] p-4 space-y-4 overflow-y-auto">
+          {!adbApi && !isSimulated && (
+            <div className="px-3 py-2 border border-[#27272A] bg-[#111114] text-[11px] font-mono text-[#A1A1AA]">
+              WEB BROWSER MODE — Direct USB ADB requires the Electron Desktop app (<span className="text-[#FAFAFA]">npm run electron</span>). Click <span className="text-[#F59E0B]">[TEST HARNESS: SIMULATED USB DUMP]</span> above to inspect the ADB notification triage pipeline.
+            </div>
+          )}
+
           {isSimulated && (
             <div className="px-3 py-2 border border-[#F59E0B]/40 bg-[#F59E0B]/10 text-[11px] font-mono text-[#F59E0B]">
               SIMULATED — NO PHYSICAL DEVICE. Displaying deterministic ADB notification triage workflow.
