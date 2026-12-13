@@ -16,3 +16,9 @@ npm run electron  # Production build + Electron window
 ```
 ## Chrome MV3 Passive Guard (`extension/`)
 Load `extension/` unpacked via `chrome://extensions` (Developer mode) for passive shadow-DOM monitoring on WhatsApp Web and Telegram Web.
+## Android Passive Guard (`android/`)
+Kotlin + Jetpack Compose (`minSdk 26`, `targetSdk 34`) using `NotificationListenerService` with **zero `INTERNET` permission** in `AndroidManifest.xml`.
+```bash
+cd android
+gradle assembleDebug
+```
