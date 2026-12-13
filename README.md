@@ -7,3 +7,10 @@
 ## Core Engines (`core/`)
 - `core/engine.js`: 5-signal behavioral math (Asymmetry Ratio, Burstiness, Platform-Hopping Velocity, Secrecy/Coercion, and 4-Dimension AND-Fusion).
 - `core/imageForensics.js`: `DataView` JPEG/PNG marker & AI signature parser + HTML5 Canvas 15x Error Level Analysis (ELA).
+## Desktop Workbench (`desktop/`)
+```bash
+cd desktop
+npm install
+npm run dev       # Vite dev server
+npm run electron  # Production build + Electron window
+```
