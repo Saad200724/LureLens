@@ -1,0 +1,82 @@
+import React, { useState } from 'react';
+import { Activity, FileSearch, Image as ImageIcon, Shield } from 'lucide-react';
+import LiveSimulator from './components/LiveSimulator.jsx';
+import ChatAuditor from './components/ChatAuditor.jsx';
+import MediaForensics from './components/MediaForensics.jsx';
+
+const NAV_ITEMS = [
+  { id: 'simulator', label: 'Live Simulator', icon: Activity },
+  { id: 'auditor', label: 'Chat Export Auditor', icon: FileSearch },
+  { id: 'media', label: 'Media Forensics', icon: ImageIcon },
+];
+
+export default function App() {
+  const [activeTab, setActiveTab] = useState('simulator');
+
+  return (
+    <div className="flex h-screen w-screen bg-[#09090B] text-[#FAFAFA] overflow-hidden">
+      {/* Fixed 200px Left Sidebar */}
+      <aside className="w-[200px] shrink-0 bg-[#111114] border-r border-[#27272A] flex flex-col justify-between">
+        <div>
+          {/* Brand Header */}
+          <div className="px-3.5 py-4 border-b border-[#27272A]">
+            <div className="flex items-center gap-2">
+              <Shield className="w-4 h-4 text-[#FAFAFA]" />
+              <span className="text-xs font-mono font-semibold tracking-tight text-[#FAFAFA]">
+                LureLens v1.0
+              </span>
+            </div>
+            <div className="text-[10px] font-mono text-[#52525B] mt-1">
+              // LOCAL-ONLY WORKBENCH
+            </div>
+          </div>
+
+          {/* Navigation */}
+          <nav className="p-2 space-y-1">
+            {NAV_ITEMS.map((item) => {
+              const Icon = item.icon;
+              const isActive = activeTab === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => setActiveTab(item.id)}
+                  className={`w-full flex items-center gap-2.5 px-2.5 py-2 text-xs font-medium border transition-colors cursor-pointer text-left ${
+                    isActive
+                      ? 'bg-[#18181B] border-[#27272A] text-[#FAFAFA]'
+                      : 'border-transparent text-[#A1A1AA] hover:text-[#FAFAFA] hover:bg-[#18181B]/50'
+                  }`}
+                >
+                  <Icon className="w-3.5 h-3.5 shrink-0" />
+                  <span>{item.label}</span>
+                </button>
+              );
+            })}
+          </nav>
+        </div>
+
+        {/* Bottom Local-Only Status Badge */}
+        <div className="p-3 border-t border-[#27272A] space-y-2">
+          <div className="px-2.5 py-2 border border-[#10B981]/30 bg-[#10B981]/10 flex items-center gap-2">
+            <span className="w-1.5 h-1.5 rounded-full bg-[#10B981] shrink-0" />
+            <span className="text-[10px] font-mono font-semibold text-[#10B981] tracking-tight">
+              0 KB SENT TO CLOUD
+            </span>
+          </div>
+          <div className="text-[10px] font-mono text-[#52525B] leading-snug">
+            AIR-GAPPED ENGINE
+            <br />
+            NO TELEMETRY · NO LLM
+          </div>
+        </div>
+      </aside>
+
+      {/* Main Content Area */}
+      <main className="flex-1 min-w-0 min-h-0 flex flex-col">
+        {activeTab === 'simulator' && <LiveSimulator />}
+        {activeTab === 'auditor' && <ChatAuditor />}
+        {activeTab === 'media' && <MediaForensics />}
+      </main>
+    </div>
+  );
+}
