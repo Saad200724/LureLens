@@ -172,6 +172,21 @@ export default function ChatAuditor() {
     processFile(file);
   };
 
+  const pasteExtensionJson = async () => {
+    setError(null);
+    try {
+      const text = await navigator.clipboard.readText();
+      if (!text || !text.trim()) {
+        setError('Clipboard is empty. Click "COPY FOR DESKTOP" inside the Chrome Extension first.');
+        return;
+      }
+      const file = new File([text], 'extension_thread.json', { type: 'application/json' });
+      processFile(file);
+    } catch {
+      setError('Clipboard read blocked by browser. Use "EXPORT .JSON" in the Chrome Extension and drop the file here.');
+    }
+  };
+
   const processFile = async (file) => {
     if (!file) return;
     setError(null);
@@ -183,7 +198,7 @@ export default function ChatAuditor() {
 
       if (file.name.toLowerCase().endsWith('.json') || content.trim().startsWith('{')) {
         parsed = parseTelegramJson(content);
-        detectedFormat = 'Telegram JSON';
+        detectedFormat = content.includes('LureLens-Extension') ? 'Chrome Extension JSON' : 'Telegram JSON';
       } else {
         parsed = parseWhatsAppTxt(content);
         detectedFormat = 'WhatsApp TXT';
@@ -274,6 +289,14 @@ export default function ChatAuditor() {
             className="px-2.5 py-1.5 text-[11px] font-mono border border-[#27272A] bg-[#18181B] hover:border-[#52525B] text-[#A1A1AA] hover:text-[#FAFAFA] cursor-pointer"
           >
             Sample .txt
+          </button>
+
+          <button
+            type="button"
+            onClick={pasteExtensionJson}
+            className="px-2.5 py-1.5 text-[11px] font-mono border border-[#27272A] bg-[#18181B] hover:border-[#52525B] text-[#A1A1AA] hover:text-[#FAFAFA] cursor-pointer"
+          >
+            Paste Extension JSON
           </button>
 
           <input

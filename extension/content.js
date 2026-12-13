@@ -4,6 +4,7 @@
   const HOST_ID = 'lurelens-shadow-host';
   let isExpanded = false;
   let debounceTimer = null;
+  let latestMessages = [];
 
   function extractMessagesFromDOM() {
     const host = window.location.hostname;
@@ -152,6 +153,9 @@
         .row { display: flex; justify-content: space-between; padding: 4px 0; border-bottom: 1px solid #27272A; }
         .muted { color: #A1A1AA; }
         .ev { margin-top: 8px; padding: 6px; background: #111114; border: 1px solid #27272A; }
+        .actions { display: flex; gap: 6px; margin-top: 8px; }
+        .btn { flex: 1; background: #18181B; border: 1px solid #27272A; color: #FAFAFA; font-size: 10px; padding: 5px 6px; cursor: pointer; font-family: inherit; }
+        .btn:hover { border-color: #52525B; }
       `;
       const root = document.createElement('div');
       root.id = 'lurelens-root';
@@ -170,6 +174,45 @@
         isExpanded = !isExpanded;
         shadow.getElementById('ll-panel').classList.toggle('open', isExpanded);
       });
+
+      shadow.getElementById('ll-panel').addEventListener('click', (e) => {
+        const target = e.target;
+        if (!(target instanceof HTMLElement)) return;
+        if (target.id === 'll-copy-btn' || target.id === 'll-export-btn') {
+          const payload = JSON.stringify(
+            {
+              source: 'LureLens-Extension',
+              host: window.location.hostname,
+              exportedAt: new Date().toISOString(),
+              messages: latestMessages.map((m, idx) => ({
+                id: m.id || idx + 1,
+                type: 'message',
+                from: m.sender === 'me' ? 'Me (Local User)' : `Contact (${window.location.hostname})`,
+                date_unixtime: Math.floor((m.timestamp || Date.now()) / 1000),
+                text: m.text,
+              })),
+            },
+            null,
+            2
+          );
+          if (target.id === 'll-copy-btn' && navigator.clipboard) {
+            navigator.clipboard.writeText(payload).then(() => {
+              target.textContent = 'COPIED!';
+              setTimeout(() => {
+                target.textContent = 'COPY FOR DESKTOP';
+              }, 1500);
+            });
+          } else if (target.id === 'll-export-btn') {
+            const blob = new Blob([payload], { type: 'application/json' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `lurelens-web-thread-${Date.now()}.json`;
+            a.click();
+            URL.revokeObjectURL(url);
+          }
+        }
+      });
     }
     return shadow;
   }
@@ -177,6 +220,7 @@
   function renderAnalysis() {
     if (!window.LureLensEngine) return;
     const messages = extractMessagesFromDOM();
+    latestMessages = messages;
     const analysis = window.LureLensEngine.analyzeConversation(messages);
     const shadow = ensureShadowUI();
 
@@ -225,6 +269,10 @@
       <div class="row"><span class="muted">MESSAGES SCANNED</span><span>${analysis.metrics.totalMessages}</span></div>
       ${dimsHtml}
       ${evHtml}
+      <div class="actions">
+        <button class="btn" id="ll-copy-btn" type="button">COPY FOR DESKTOP</button>
+        <button class="btn" id="ll-export-btn" type="button">EXPORT .JSON</button>
+      </div>
     `;
   }
 
