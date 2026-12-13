@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name">LureLens</string>
+    <string name="service_name">LureLens Passive Guard</string>
+</resources>
