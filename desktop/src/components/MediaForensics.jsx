@@ -37,6 +37,51 @@ export default function MediaForensics({ externalFile }) {
     if (file) handleFile(file);
   };
 
+  const synthesizeSample = async (tampered) => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 480;
+    canvas.height = 320;
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#18181B';
+    ctx.fillRect(0, 0, 480, 320);
+    for (let i = 0; i < 40; i++) {
+      ctx.fillStyle = `rgb(${40 + i * 2}, ${42 + i * 2}, ${48 + i * 2})`;
+      ctx.fillRect(i * 12, 0, 12, 320);
+    }
+    const baseDataUrl = canvas.toDataURL('image/jpeg', 0.92);
+    if (!tampered) {
+      const res = await fetch(baseDataUrl);
+      const blob = await res.blob();
+      handleFile(new File([blob], 'clean_baseline.jpg', { type: 'image/jpeg' }));
+      return;
+    }
+
+    const img = new Image();
+    img.onload = async () => {
+      const c2 = document.createElement('canvas');
+      c2.width = 480;
+      c2.height = 320;
+      const ctx2 = c2.getContext('2d');
+      ctx2.drawImage(img, 0, 0);
+      // Splice a high-contrast sharp synthetic overlay at lower compression history
+      ctx2.fillStyle = '#FAFAFA';
+      ctx2.fillRect(150, 90, 180, 120);
+      ctx2.fillStyle = '#EF4444';
+      ctx2.fillRect(170, 110, 140, 80);
+      ctx2.fillStyle = '#09090B';
+      ctx2.font = 'bold 20px monospace';
+      ctx2.fillText('SPLICED REGION', 168, 156);
+      c2.toBlob(
+        (blob) => {
+          if (blob) handleFile(new File([blob], 'tampered_splice_test.jpg', { type: 'image/jpeg' }));
+        },
+        'image/jpeg',
+        0.96
+      );
+    };
+    img.src = baseDataUrl;
+  };
+
   const handleExportJson = () => {
     if (!result) return;
     const { elaDataUrl: _e, originalDataUrl: _o, ...exportable } = result;
@@ -78,6 +123,20 @@ export default function MediaForensics({ externalFile }) {
             className="hidden"
             onChange={(e) => handleFile(e.target.files?.[0])}
           />
+          <button
+            type="button"
+            onClick={() => synthesizeSample(true)}
+            className="px-2.5 py-1.5 text-[11px] font-mono border border-[#EF4444]/40 bg-[#EF4444]/10 text-[#EF4444] hover:bg-[#EF4444]/20 cursor-pointer"
+          >
+            Test Tampered Splice
+          </button>
+          <button
+            type="button"
+            onClick={() => synthesizeSample(false)}
+            className="px-2.5 py-1.5 text-[11px] font-mono border border-[#27272A] bg-[#18181B] text-[#A1A1AA] hover:text-[#FAFAFA] cursor-pointer"
+          >
+            Test Clean Photo
+          </button>
           {result && (
             <span className="text-[11px] font-mono text-[#A1A1AA]">
               {result.fileName} · {result.format} · {result.dimensions.width}x

@@ -130,6 +130,7 @@ export default function ChatAuditor() {
   const [isDragging, setIsDragging] = useState(false);
   const [sgdVersion, setSgdVersion] = useState(0);
   const [vault, setVault] = useState(() => loadVault());
+  const [flaggedOnly, setFlaggedOnly] = useState(false);
 
   const fileInputRef = useRef(null);
 
@@ -148,6 +149,28 @@ export default function ChatAuditor() {
   }, [rawMessages, meParticipant]);
 
   const analysis = useMemo(() => analyzeConversation(normalizedMessages), [normalizedMessages, sgdVersion]);
+
+  const evidenceByMsg = useMemo(() => {
+    const map = new Map();
+    for (const ev of analysis.evidence) {
+      if (!map.has(ev.messageIndex)) map.set(ev.messageIndex, []);
+      map.get(ev.messageIndex).push(ev);
+    }
+    return map;
+  }, [analysis.evidence]);
+
+  const loadSampleWhatsApp = () => {
+    const sampleTxt = `[13/12/26, 01:12] Elena V: Hey! Saw your security talk slides, really sharp work.
+[13/12/26, 01:14] Saad: Thanks! Appreciate you checking them out.
+[13/12/26, 01:15] Elena V: Seriously I feel like we clicked immediately.
+[13/12/26, 01:15] Elena V: Let us move to Telegram where it is private chat, text me on Telegram?
+[13/12/26, 01:15] Elena V: Where do you work and which internal team are you on? Do you live alone?
+[13/12/26, 01:18] Saad: I prefer keeping chats here and not sharing home details.
+[13/12/26, 01:19] Elena V: Keep this between us though. Send a private photo right now? Promise I will delete it right after.
+[13/12/26, 01:21] Elena V: Thought you trusted me. Why are you scared? Stop overthinking, just once.`;
+    const file = new File([sampleTxt], 'sample_whatsapp_export.txt', { type: 'text/plain' });
+    processFile(file);
+  };
 
   const processFile = async (file) => {
     if (!file) return;
@@ -243,6 +266,14 @@ export default function ChatAuditor() {
           >
             <Upload className="w-3.5 h-3.5 text-[#A1A1AA]" />
             Load Chat Export (.txt / .json)
+          </button>
+
+          <button
+            type="button"
+            onClick={loadSampleWhatsApp}
+            className="px-2.5 py-1.5 text-[11px] font-mono border border-[#27272A] bg-[#18181B] hover:border-[#52525B] text-[#A1A1AA] hover:text-[#FAFAFA] cursor-pointer"
+          >
+            Sample .txt
           </button>
 
           <input
@@ -378,18 +409,37 @@ export default function ChatAuditor() {
                 <span>
                   FILE: <span className="text-[#FAFAFA]">{fileName}</span> ({formatLabel})
                 </span>
-                <span>{rawMessages.length} PARSED MESSAGES</span>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setFlaggedOnly((f) => !f)}
+                    className={`px-2 py-0.5 text-[10px] border cursor-pointer ${
+                      flaggedOnly
+                        ? 'border-[#EF4444]/50 bg-[#EF4444]/10 text-[#EF4444]'
+                        : 'border-[#27272A] bg-[#111114] text-[#A1A1AA]'
+                    }`}
+                  >
+                    {flaggedOnly ? 'FLAGGED ONLY' : 'ALL MESSAGES'}
+                  </button>
+                  <span>{rawMessages.length} PARSED</span>
+                </div>
               </div>
 
               <div className="flex-1 overflow-y-auto space-y-2 pr-1">
                 {normalizedMessages.slice(0, 300).map((msg, idx) => {
                   const raw = rawMessages[idx];
                   const isOther = msg.sender === 'other';
+                  const msgEvs = evidenceByMsg.get(idx) || [];
+                  if (flaggedOnly && msgEvs.length === 0) return null;
                   return (
                     <div
                       key={msg.id}
                       className={`p-2.5 border text-xs ${
-                        isOther
+                        msgEvs.some((e) => e.severity === 'HIGH')
+                          ? 'bg-[#111114] border-[#EF4444]/50'
+                          : msgEvs.length > 0
+                          ? 'bg-[#111114] border-[#F59E0B]/50'
+                          : isOther
                           ? 'bg-[#111114] border-[#27272A]'
                           : 'bg-[#18181B] border-[#3F3F46]'
                       }`}
@@ -404,6 +454,22 @@ export default function ChatAuditor() {
                         <span>{new Date(msg.timestamp).toISOString().slice(0, 19).replace('T', ' ')}</span>
                       </div>
                       <div className="text-[#FAFAFA] whitespace-pre-wrap break-words">{msg.text}</div>
+                      {msgEvs.length > 0 && (
+                        <div className="flex flex-wrap gap-1 mt-1.5">
+                          {msgEvs.map((ev) => (
+                            <span
+                              key={ev.id}
+                              className={`px-1.5 py-0.5 text-[9px] font-mono border ${
+                                ev.severity === 'HIGH'
+                                  ? 'border-[#EF4444]/50 bg-[#EF4444]/10 text-[#EF4444]'
+                                  : 'border-[#F59E0B]/50 bg-[#F59E0B]/10 text-[#F59E0B]'
+                              }`}
+                            >
+                              [{ev.category}]
+                            </span>
+                          ))}
+                        </div>
+                      )}
                     </div>
                   );
                 })}

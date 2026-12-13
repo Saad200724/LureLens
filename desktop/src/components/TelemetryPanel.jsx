@@ -40,6 +40,44 @@ const DIMENSION_LABELS = [
   { key: 'D4_ExtractionOrBurst', label: 'D4 // Extraction or Burst' },
 ];
 
+function FourAxisRadar({ metrics, strokeColor }) {
+  const size = 148;
+  const cx = size / 2;
+  const cy = size / 2;
+  const maxR = 52;
+
+  const axes = [
+    { label: 'ASYM', val: Math.min(1, (metrics.asymmetryRatio || 0) / 3.5) },
+    { label: 'HOP', val: Math.min(1, (metrics.hopScore || 0) / 2) },
+    { label: 'COERC', val: Math.min(1, (metrics.coercionScore || 0) / 3) },
+    { label: 'BURST/EXT', val: Math.min(1, ((metrics.extractionHits || 0) + (metrics.burstScore || 0)) / 3) },
+  ];
+
+  const angles = [-Math.PI / 2, 0, Math.PI / 2, Math.PI];
+  const pointAt = (angle, ratio) => {
+    const r = Math.max(0.08, ratio) * maxR;
+    return `${(cx + Math.cos(angle) * r).toFixed(1)},${(cy + Math.sin(angle) * r).toFixed(1)}`;
+  };
+
+  const polyPoints = axes.map((a, i) => pointAt(angles[i], a.val)).join(' ');
+  const outerRing = angles.map((ang) => pointAt(ang, 1)).join(' ');
+  const midRing = angles.map((ang) => pointAt(ang, 0.5)).join(' ');
+
+  return (
+    <svg viewBox={`0 0 ${size} ${size}`} className="w-[148px] h-[148px] shrink-0">
+      <polygon points={outerRing} fill="none" stroke="#27272A" strokeWidth="1" />
+      <polygon points={midRing} fill="none" stroke="#27272A" strokeDasharray="2 2" strokeWidth="1" />
+      <line x1={cx} y1={cy - maxR} x2={cx} y2={cy + maxR} stroke="#27272A" strokeWidth="1" />
+      <line x1={cx - maxR} y1={cy} x2={cx + maxR} y2={cy} stroke="#27272A" strokeWidth="1" />
+      <polygon points={polyPoints} fill={strokeColor} fillOpacity="0.18" stroke={strokeColor} strokeWidth="1.5" />
+      <text x={cx} y={12} textAnchor="middle" fill="#A1A1AA" fontSize="8" fontFamily="monospace">ASYM</text>
+      <text x={size - 4} y={cy + 3} textAnchor="end" fill="#A1A1AA" fontSize="8" fontFamily="monospace">HOP</text>
+      <text x={cx} y={size - 5} textAnchor="middle" fill="#A1A1AA" fontSize="8" fontFamily="monospace">COERC</text>
+      <text x={4} y={cy + 3} textAnchor="start" fill="#A1A1AA" fontSize="8" fontFamily="monospace">EXT/B</text>
+    </svg>
+  );
+}
+
 function RiskSparkline({ timeline, strokeColor }) {
   const width = 360;
   const height = 84;
@@ -179,16 +217,23 @@ export default function TelemetryPanel({ analysis, onSgdUpdate }) {
         </div>
       </div>
 
-      {/* Risk-over-Time Sparkline */}
+      {/* Risk-over-Time Sparkline + 4-Axis Radar */}
       <div className="p-4 border-b border-[#27272A]">
         <div className="flex items-center justify-between text-[11px] font-mono text-[#A1A1AA] mb-2">
           <span className="flex items-center gap-1.5">
             <Activity className="w-3.5 h-3.5 text-[#A1A1AA]" />
-            CUMULATIVE RISK TIMELINE
+            RISK TIMELINE &amp; 4-AXIS VECTOR
           </span>
-          <span className="text-[#52525B]">N={analysis.metrics.totalMessages}</span>
+          <span className="text-[#52525B]">N={analysis.metrics.totalMessages} · HYBRID {analysis.hybridScore ?? analysis.compositeScore}</span>
         </div>
-        <RiskSparkline timeline={analysis.timeline} strokeColor={style.stroke} />
+        <div className="flex items-center gap-3">
+          <div className="flex-1 min-w-0">
+            <RiskSparkline timeline={analysis.timeline} strokeColor={style.stroke} />
+          </div>
+          <div className="border border-[#27272A] bg-[#09090B]">
+            <FourAxisRadar metrics={analysis.metrics} strokeColor={style.stroke} />
+          </div>
+        </div>
       </div>
 
       {/* Key Counters */}

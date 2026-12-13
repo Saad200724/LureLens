@@ -32,6 +32,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -43,14 +44,17 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -129,6 +133,7 @@ fun LureLensWorkbenchScreen() {
     val lifecycleOwner = LocalLifecycleOwner.current
     val contacts by LureLensEngine.contactsFlow.collectAsState()
     var listenerEnabled by remember { mutableStateOf(isNotificationListenerEnabled(context)) }
+    var activeTab by remember { mutableIntStateOf(0) } // 0 = GUARD, 1 = AUDIT & HARNESS
 
     val notifPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
@@ -156,8 +161,51 @@ fun LureLensWorkbenchScreen() {
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
+    val highCount = contacts.count { it.riskLevel == RiskLevel.HIGH }
+    val medCount = contacts.count { it.riskLevel == RiskLevel.MEDIUM }
+    val lowCount = contacts.count { it.riskLevel == RiskLevel.LOW }
+
+    val postureText = when {
+        highCount > 0 -> "CRITICAL ($highCount HIGH)"
+        medCount > 0 -> "WATCHLIST ($medCount MED)"
+        else -> "NOMINAL"
+    }
+    val postureColor = when {
+        highCount > 0 -> RiskHigh
+        medCount > 0 -> RiskWatchlist
+        else -> RiskSafe
+    }
+
     Scaffold(
-        containerColor = BgCanvas
+        containerColor = BgCanvas,
+        bottomBar = {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(BgSurface)
+                    .border(1.dp, BorderSubtle)
+            ) {
+                listOf("PASSIVE GUARD", "AUDIT & HARNESS").forEachIndexed { idx, label ->
+                    val selected = activeTab == idx
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .background(if (selected) BgElevated else BgSurface)
+                            .clickable { activeTab = idx }
+                            .padding(vertical = 14.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = label,
+                            color = if (selected) TextPrimary else TextMuted,
+                            fontSize = 11.sp,
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                            fontFamily = FontFamily.Monospace
+                        )
+                    }
+                }
+            }
+        }
     ) { innerPadding ->
         Column(
             modifier = Modifier
@@ -165,7 +213,7 @@ fun LureLensWorkbenchScreen() {
                 .background(BgCanvas)
                 .padding(innerPadding)
         ) {
-            // Top Air-Gapped Status Bar
+            // Top Air-Gapped Status Header
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -205,9 +253,41 @@ fun LureLensWorkbenchScreen() {
                 Text(
                     text = "INTERNET PERMISSION: NONE (AIR-GAPPED)",
                     color = TextSecondary,
-                    fontSize = 11.sp,
+                    fontSize = 10.sp,
                     fontFamily = FontFamily.Monospace
                 )
+
+                Spacer(modifier = Modifier.height(8.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    listOf("WHATSAPP", "TELEGRAM", "INSTAGRAM").forEach { pkg ->
+                        Box(
+                            modifier = Modifier
+                                .border(1.dp, BorderSubtle)
+                                .background(BgCanvas)
+                                .padding(horizontal = 7.dp, vertical = 3.dp)
+                        ) {
+                            Text(
+                                text = pkg,
+                                color = if (listenerEnabled) RiskSafe else TextMuted,
+                                fontSize = 9.sp,
+                                fontFamily = FontFamily.Monospace
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.weight(1f))
+                    Text(
+                        text = postureText,
+                        color = postureColor,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        fontFamily = FontFamily.Monospace,
+                        modifier = Modifier.align(Alignment.CenterVertically)
+                    )
+                }
 
                 Spacer(modifier = Modifier.height(10.dp))
 
@@ -254,12 +334,207 @@ fun LureLensWorkbenchScreen() {
 
             HorizontalDivider(color = BorderSubtle, thickness = 1.dp)
 
-            // 1-Tap Demo Playback Controls
+            if (activeTab == 0) {
+                GuardTabContent(
+                    context = context,
+                    contacts = contacts,
+                    highCount = highCount,
+                    medCount = medCount,
+                    lowCount = lowCount
+                )
+            } else {
+                AuditHarnessTabContent(
+                    context = context,
+                    contacts = contacts
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun GuardTabContent(
+    context: Context,
+    contacts: List<ContactForensicState>,
+    highCount: Int,
+    medCount: Int,
+    lowCount: Int
+) {
+    var probeContact by remember { mutableStateOf("Manual Probe") }
+    var probeText by remember { mutableStateOf("") }
+
+    Column(modifier = Modifier.fillMaxSize()) {
+        // Live Local Probe Bar
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(BgSurface)
+                .padding(horizontal = 16.dp, vertical = 10.dp)
+        ) {
+            Text(
+                text = "LOCAL MESSAGE PROBE (TEST ANY SUSPICIOUS DM)",
+                color = TextMuted,
+                fontSize = 9.sp,
+                fontFamily = FontFamily.Monospace
+            )
+            Spacer(modifier = Modifier.height(6.dp))
             Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .border(1.dp, BorderSubtle)
+                        .background(BgCanvas)
+                        .padding(horizontal = 10.dp, vertical = 9.dp)
+                ) {
+                    if (probeText.isEmpty()) {
+                        Text(
+                            text = "Paste DM e.g. Move to Telegram, live alone?",
+                            color = TextMuted,
+                            fontSize = 11.sp,
+                            fontFamily = FontFamily.Monospace,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    BasicTextField(
+                        value = probeText,
+                        onValueChange = { probeText = it },
+                        singleLine = true,
+                        textStyle = TextStyle(
+                            color = TextPrimary,
+                            fontSize = 11.sp,
+                            fontFamily = FontFamily.Monospace
+                        ),
+                        cursorBrush = SolidColor(TextPrimary),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+
+                Button(
+                    onClick = {
+                        val trimmed = probeText.trim()
+                        if (trimmed.isNotEmpty()) {
+                            LureLensEngine.ingest(
+                                context = context,
+                                contact = probeContact,
+                                text = trimmed,
+                                timestampMs = System.currentTimeMillis(),
+                                sender = Sender.OTHER
+                            )
+                            probeText = ""
+                        }
+                    },
+                    shape = RoundedCornerShape(2.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = BgElevated,
+                        contentColor = TextPrimary
+                    ),
+                    border = BorderStroke(1.dp, BorderSubtle),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 9.dp)
+                ) {
+                    Text(
+                        text = "INGEST",
+                        fontSize = 11.sp,
+                        fontFamily = FontFamily.Monospace
+                    )
+                }
+            }
+        }
+
+        HorizontalDivider(color = BorderSubtle, thickness = 1.dp)
+
+        // Section Header
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 10.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "MONITORED CONTACTS (${contacts.size})",
+                color = TextSecondary,
+                fontSize = 11.sp,
+                fontFamily = FontFamily.Monospace
+            )
+            Text(
+                text = "H:$highCount M:$medCount L:$lowCount · TAP TO INSPECT",
+                color = TextMuted,
+                fontSize = 10.sp,
+                fontFamily = FontFamily.Monospace
+            )
+        }
+
+        if (contacts.isEmpty()) {
+            Box(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .background(BgSurface)
-                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                    .fillMaxSize()
+                    .padding(16.dp)
+                    .border(1.dp, BorderSubtle)
+                    .background(BgSurface),
+                contentAlignment = Alignment.Center
+            ) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier.padding(24.dp)
+                ) {
+                    Text(
+                        text = "PASSIVE GUARD STANDBY",
+                        color = TextSecondary,
+                        fontSize = 12.sp,
+                        fontFamily = FontFamily.Monospace
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = "Listening for WhatsApp, Telegram & Instagram notifications. Use AUDIT & HARNESS tab for 1-tap scenario verification.",
+                        color = TextMuted,
+                        fontSize = 11.sp,
+                        fontFamily = FontFamily.Monospace
+                    )
+                }
+            }
+        } else {
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                items(contacts, key = { it.contact }) { state ->
+                    ContactForensicCard(
+                        state = state,
+                        onClear = { LureLensEngine.clearContact(context, state.contact) }
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AuditHarnessTabContent(
+    context: Context,
+    contacts: List<ContactForensicState>
+) {
+    Column(modifier = Modifier.fillMaxSize()) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(BgSurface)
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text(
+                text = "VALIDATION TEST HARNESS (LOCAL ENGINE)",
+                color = TextSecondary,
+                fontSize = 11.sp,
+                fontFamily = FontFamily.Monospace
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Button(
@@ -302,68 +577,77 @@ fun LureLensWorkbenchScreen() {
                     )
                 }
             }
+        }
 
-            HorizontalDivider(color = BorderSubtle, thickness = 1.dp)
+        HorizontalDivider(color = BorderSubtle, thickness = 1.dp)
 
-            // Section Header
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 10.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "MONITORED CONTACTS (${contacts.size})",
-                    color = TextSecondary,
-                    fontSize = 11.sp,
-                    fontFamily = FontFamily.Monospace
-                )
-                Text(
-                    text = "ROLLING BUFFER: 50 MSGS",
-                    color = TextMuted,
-                    fontSize = 10.sp,
-                    fontFamily = FontFamily.Monospace
-                )
-            }
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 10.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "FORENSIC TELEMETRY SUMMARY",
+                color = TextSecondary,
+                fontSize = 11.sp,
+                fontFamily = FontFamily.Monospace
+            )
+            Text(
+                text = "BUFFER: 50 MSGS/CONTACT",
+                color = TextMuted,
+                fontSize = 10.sp,
+                fontFamily = FontFamily.Monospace
+            )
+        }
 
-            // Monitored Contacts List
-            if (contacts.isEmpty()) {
-                Box(
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            items(contacts, key = { "audit-${it.contact}" }) { state ->
+                Column(
                     modifier = Modifier
-                        .fillMaxSize()
-                        .padding(16.dp)
+                        .fillMaxWidth()
                         .border(1.dp, BorderSubtle)
-                        .background(BgSurface),
-                    contentAlignment = Alignment.Center
+                        .background(BgSurface)
+                        .padding(12.dp)
                 ) {
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        modifier = Modifier.padding(24.dp)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Text(
-                            text = "PASSIVE GUARD STANDBY",
-                            color = TextSecondary,
+                            text = state.contact,
+                            color = TextPrimary,
                             fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
                             fontFamily = FontFamily.Monospace
                         )
-                        Spacer(modifier = Modifier.height(6.dp))
                         Text(
-                            text = "Listening for WhatsApp, Telegram & Instagram notifications, or tap a demo trigger above.",
-                            color = TextMuted,
+                            text = "SCORE ${state.compositeScore}/100",
+                            color = TextSecondary,
                             fontSize = 11.sp,
                             fontFamily = FontFamily.Monospace
                         )
                     }
-                }
-            } else {
-                LazyColumn(
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    items(contacts, key = { it.contact }) { state ->
-                        ContactForensicCard(state = state)
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = "ASYM=${state.asymmetryRatio} · BURST=${state.burstScore} · HOP=${state.hopScore} · COERC=${state.coercionScore}",
+                        color = TextMuted,
+                        fontSize = 10.sp,
+                        fontFamily = FontFamily.Monospace
+                    )
+                    state.lastTrigger?.let {
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = "LAST TRIGGER: $it",
+                            color = TextSecondary,
+                            fontSize = 10.sp,
+                            fontFamily = FontFamily.Monospace
+                        )
                     }
                 }
             }
@@ -372,7 +656,10 @@ fun LureLensWorkbenchScreen() {
 }
 
 @Composable
-private fun ContactForensicCard(state: ContactForensicState) {
+private fun ContactForensicCard(
+    state: ContactForensicState,
+    onClear: () -> Unit
+) {
     var expanded by remember { mutableStateOf(false) }
     val riskColor = when (state.riskLevel) {
         RiskLevel.HIGH -> RiskHigh
@@ -422,7 +709,7 @@ private fun ContactForensicCard(state: ContactForensicState) {
                     .padding(horizontal = 8.dp, vertical = 3.dp)
             ) {
                 Text(
-                    text = state.riskLevel.name,
+                    text = "${state.riskLevel.name} ${state.activeDimensions}/4",
                     color = riskColor,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Bold,
@@ -432,6 +719,38 @@ private fun ContactForensicCard(state: ContactForensicState) {
         }
 
         Spacer(modifier = Modifier.height(8.dp))
+
+        // 4-Axis Gate Mini-Bar
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            val pills = listOf(
+                "D1:ASYM" to state.dimensionsMap.d1Asymmetry,
+                "D2:HOP" to state.dimensionsMap.d2PlatformHop,
+                "D3:COER" to state.dimensionsMap.d3Coercion,
+                "D4:EXT" to state.dimensionsMap.d4ExtractionOrBurst
+            )
+            pills.forEach { (tag, tripped) ->
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .border(1.dp, if (tripped) RiskHigh.copy(alpha = 0.5f) else BorderSubtle)
+                        .background(if (tripped) RiskHigh.copy(alpha = 0.12f) else BgCanvas)
+                        .padding(vertical = 3.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = tag,
+                        color = if (tripped) RiskHigh else TextMuted,
+                        fontSize = 9.sp,
+                        fontFamily = FontFamily.Monospace
+                    )
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(6.dp))
 
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -444,7 +763,7 @@ private fun ContactForensicCard(state: ContactForensicState) {
                 fontFamily = FontFamily.Monospace
             )
             Text(
-                text = "DIMENSIONS: ${state.activeDimensions}/4",
+                text = "SCORE: ${state.compositeScore}/100",
                 color = TextPrimary,
                 fontSize = 11.sp,
                 fontWeight = FontWeight.SemiBold,
@@ -518,6 +837,22 @@ private fun ContactForensicCard(state: ContactForensicState) {
                         modifier = Modifier.padding(vertical = 2.dp)
                     )
                 }
+            }
+
+            Spacer(modifier = Modifier.height(8.dp))
+            OutlinedButton(
+                onClick = onClear,
+                shape = RoundedCornerShape(2.dp),
+                border = BorderStroke(1.dp, BorderSubtle),
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(
+                    text = "CLEAR CONTACT BUFFER",
+                    color = TextSecondary,
+                    fontSize = 10.sp,
+                    fontFamily = FontFamily.Monospace
+                )
             }
         }
     }

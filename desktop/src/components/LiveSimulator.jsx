@@ -31,12 +31,17 @@ export default function LiveSimulator() {
     streamEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages.length]);
 
-  const startScenario = (scenarioKey) => {
+  const startScenario = (scenarioKey, instant = false) => {
     stopPlayback();
     const scenario = SCENARIOS[scenarioKey];
     if (!scenario) return;
 
     setActiveScenario(scenarioKey);
+    if (instant) {
+      setMessages(scenario.messages);
+      return;
+    }
+
     setMessages([]);
     setIsPlaying(true);
 
@@ -77,8 +82,27 @@ export default function LiveSimulator() {
 
   const analysis = useMemo(() => analyzeConversation(messages), [messages, sgdVersion]);
 
+  const evidenceByMsg = useMemo(() => {
+    const map = new Map();
+    for (const ev of analysis.evidence) {
+      if (!map.has(ev.messageIndex)) map.set(ev.messageIndex, []);
+      map.get(ev.messageIndex).push(ev);
+    }
+    return map;
+  }, [analysis.evidence]);
+
   return (
     <div className="flex flex-col h-full">
+      {/* Model Provenance Strip */}
+      <div className="px-4 py-1.5 border-b border-[#27272A] bg-[#09090B] flex flex-wrap items-center justify-between gap-2 text-[10px] font-mono text-[#52525B] shrink-0">
+        <span>
+          ENGINE: <span className="text-[#A1A1AA]">4-AXIS GATE + DOMAIN-TRANSFER TF-IDF</span> · TRAINED: <span className="text-[#A1A1AA]">18,572 SAMPLES</span>
+        </span>
+        <span>
+          VAL ACC: <span className="text-[#10B981]">94.4%</span> · PREC: <span className="text-[#10B981]">97.9%</span> · FPR: <span className="text-[#10B981]">2.47%</span> · CLOUD EGRESS: <span className="text-[#10B981]">0 B</span>
+        </span>
+      </div>
+
       {/* Top Playback Toolbar */}
       <div className="h-12 px-4 border-b border-[#27272A] bg-[#111114] flex items-center justify-between gap-3 shrink-0">
         <div className="flex items-center gap-2">
@@ -142,6 +166,7 @@ export default function LiveSimulator() {
               messages.map((msg, idx) => {
                 const isOther = msg.sender === 'other';
                 const timeStr = new Date(msg.timestamp).toISOString().slice(11, 19);
+                const msgEvs = evidenceByMsg.get(idx) || [];
                 return (
                   <div
                     key={msg.id || idx}
@@ -149,7 +174,11 @@ export default function LiveSimulator() {
                   >
                     <div
                       className={`max-w-[82%] border px-3 py-2 ${
-                        isOther
+                        msgEvs.some((e) => e.severity === 'HIGH')
+                          ? 'bg-[#111114] border-[#EF4444]/50'
+                          : msgEvs.length > 0
+                          ? 'bg-[#111114] border-[#F59E0B]/50'
+                          : isOther
                           ? 'bg-[#111114] border-[#27272A]'
                           : 'bg-[#18181B] border-[#3F3F46]'
                       }`}
@@ -161,6 +190,22 @@ export default function LiveSimulator() {
                         <span>{timeStr}Z</span>
                       </div>
                       <div className="text-xs leading-relaxed text-[#FAFAFA]">{msg.text}</div>
+                      {msgEvs.length > 0 && (
+                        <div className="flex flex-wrap gap-1 mt-1.5">
+                          {msgEvs.map((ev) => (
+                            <span
+                              key={ev.id}
+                              className={`px-1.5 py-0.5 text-[9px] font-mono border ${
+                                ev.severity === 'HIGH'
+                                  ? 'border-[#EF4444]/50 bg-[#EF4444]/10 text-[#EF4444]'
+                                  : 'border-[#F59E0B]/50 bg-[#F59E0B]/10 text-[#F59E0B]'
+                              }`}
+                            >
+                              [{ev.category}]
+                            </span>
+                          ))}
+                        </div>
+                      )}
                     </div>
                   </div>
                 );
