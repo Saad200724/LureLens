@@ -1,12 +1,20 @@
-document.addEventListener('DOMContentLoaded', () => {
+document.addEventListener('DOMContentLoaded', async () => {
   const statusEl = document.getElementById('desktop-status');
   const countEl = document.getElementById('thread-count');
   const listEl = document.getElementById('thread-list');
 
+  let desktopOnline = false;
+  try {
+    const res = await fetch('http://127.0.0.1:47291/threads');
+    desktopOnline = res.ok;
+  } catch {
+    desktopOnline = false;
+  }
+
   chrome.storage.local.get(
     ['lurelens_threads', 'lurelens_desktop_connected'],
     (data) => {
-      const connected = Boolean(data.lurelens_desktop_connected);
+      const connected = desktopOnline || Boolean(data.lurelens_desktop_connected);
       statusEl.textContent = connected
         ? 'Desktop .exe: LIVE SYNC (127.0.0.1)'
         : 'Desktop .exe: Offline (Local Storage)';

@@ -82,12 +82,23 @@
         });
       });
     } else if (host.includes('messenger.com') || host.includes('facebook.com')) {
-      const nodes = document.querySelectorAll('[role="row"] [dir="auto"]');
+      const mainEl = document.querySelector('[role="main"]') || document.body;
+      const mainRect = mainEl.getBoundingClientRect();
+      const midX = mainRect.left + mainRect.width * 0.52;
+      const nodes = mainEl.querySelectorAll('[role="row"] [dir="auto"], [data-scope="messages_table"] [dir="auto"]');
+      const seen = new Set();
       nodes.forEach((node, idx) => {
+        if (node.closest('[role="textbox"], [contenteditable="true"], header')) return;
         const text = node.innerText ? node.innerText.trim() : '';
-        if (!text) return;
-        const row = node.closest('[role="row"]');
-        const isMe = row ? row.innerHTML.includes('You sent') || getComputedStyle(node).textAlign === 'right' : false;
+        if (!text || text.length < 2) return;
+        if (/^(Enter|Send|Message|You sent|Sent \d|Active now|\d{1,2}:\d{2}\s?(AM|PM)?)$/i.test(text)) return;
+        const rect = node.getBoundingClientRect();
+        if (rect.height === 0 || rect.top < mainRect.top + 56) return;
+        const dedupe = `${Math.round(rect.top)}:${text}`;
+        if (seen.has(dedupe)) return;
+        seen.add(dedupe);
+        const centerX = rect.left + rect.width / 2;
+        const isMe = centerX > midX;
         messages.push({
           id: `msg-dom-${idx}`,
           sender: isMe ? 'me' : 'other',
@@ -323,6 +334,7 @@
 
   ensureShadowUI();
   renderAnalysis();
+  setInterval(renderAnalysis, 2500);
 
   const observer = new MutationObserver(scheduleScan);
   observer.observe(document.body || document.documentElement, {
