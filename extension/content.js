@@ -1,0 +1,204 @@
+(function () {
+  'use strict';
+
+  const HOST_ID = 'lurelens-shadow-host';
+  let isExpanded = false;
+  let debounceTimer = null;
+
+  function extractMessagesFromDOM() {
+    const host = window.location.hostname;
+    const messages = [];
+
+    if (host.includes('whatsapp.com')) {
+      const nodes = document.querySelectorAll('#main .message-in, #main .message-out');
+      nodes.forEach((node, idx) => {
+        const isMe = node.classList.contains('message-out');
+        const textEl =
+          node.querySelector('.selectable-text span') ||
+          node.querySelector('[data-testid="msg-text"]') ||
+          node.querySelector('.copyable-text span');
+        const text = textEl ? textEl.innerText.trim() : '';
+        if (!text) return;
+
+        let timestamp = idx * 30000;
+        const metaEl = node.querySelector('[data-pre-plain-text]');
+        if (metaEl) {
+          const pre = metaEl.getAttribute('data-pre-plain-text') || '';
+          const m = pre.match(/\[(\d{1,2}:\d{2}(?:\s*[AP]M)?),\s*(\d{1,2}\/\d{1,2}\/\d{2,4})\]/i);
+          if (m) {
+            const parsed = Date.parse(`${m[2]} ${m[1]}`);
+            if (Number.isFinite(parsed)) timestamp = parsed;
+          }
+        }
+
+        messages.push({
+          id: `wa-dom-${idx}`,
+          sender: isMe ? 'me' : 'other',
+          text,
+          timestamp,
+        });
+      });
+    } else if (host.includes('telegram.org')) {
+      const nodes = document.querySelectorAll('.Message, .message, [data-message-id]');
+      nodes.forEach((node, idx) => {
+        const isMe =
+          node.classList.contains('own') ||
+          node.classList.contains('is-out') ||
+          node.classList.contains('message-out');
+        const textEl =
+          node.querySelector('.text-content') ||
+          node.querySelector('.message-text') ||
+          node.querySelector('.translatable-message');
+        const text = textEl ? textEl.innerText.trim() : '';
+        if (!text) return;
+
+        messages.push({
+          id: `tg-dom-${idx}`,
+          sender: isMe ? 'me' : 'other',
+          text,
+          timestamp: idx * 30000,
+        });
+      });
+    }
+
+    return messages;
+  }
+
+  function ensureShadowUI() {
+    let host = document.getElementById(HOST_ID);
+    if (!host) {
+      host = document.createElement('div');
+      host.id = HOST_ID;
+      host.style.position = 'fixed';
+      host.style.bottom = '16px';
+      host.style.right = '16px';
+      host.style.zIndex = '2147483647';
+      document.documentElement.appendChild(host);
+    }
+
+    const shadow = host.shadowRoot || host.attachShadow({ mode: 'open' });
+    if (!shadow.querySelector('#lurelens-root')) {
+      const style = document.createElement('style');
+      style.textContent = `
+        * { box-sizing: border-box; font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace; }
+        .wrap { display: flex; flex-direction: column; align-items: flex-end; gap: 8px; }
+        .pill {
+          height: 28px;
+          padding: 0 10px;
+          background: #111114;
+          border: 1px solid #27272A;
+          color: #FAFAFA;
+          font-size: 11px;
+          display: inline-flex;
+          align-items: center;
+          gap: 8px;
+          cursor: pointer;
+          user-select: none;
+        }
+        .pill:hover { border-color: #52525B; }
+        .dot { width: 7px; height: 7px; border-radius: 9999px; display: inline-block; }
+        .panel {
+          width: 340px;
+          max-height: 380px;
+          overflow-y: auto;
+          background: #09090B;
+          border: 1px solid #27272A;
+          color: #FAFAFA;
+          padding: 12px;
+          font-size: 11px;
+          display: none;
+        }
+        .panel.open { display: block; }
+        .row { display: flex; justify-content: space-between; padding: 4px 0; border-bottom: 1px solid #27272A; }
+        .muted { color: #A1A1AA; }
+        .ev { margin-top: 8px; padding: 6px; background: #111114; border: 1px solid #27272A; }
+      `;
+      const root = document.createElement('div');
+      root.id = 'lurelens-root';
+      root.className = 'wrap';
+      root.innerHTML = `
+        <div class="panel" id="ll-panel"></div>
+        <button class="pill" id="ll-pill" type="button">
+          <span class="dot" id="ll-dot" style="background:#10B981"></span>
+          <span id="ll-label">LureLens: Symmetric</span>
+        </button>
+      `;
+      shadow.appendChild(style);
+      shadow.appendChild(root);
+
+      shadow.getElementById('ll-pill').addEventListener('click', () => {
+        isExpanded = !isExpanded;
+        shadow.getElementById('ll-panel').classList.toggle('open', isExpanded);
+      });
+    }
+    return shadow;
+  }
+
+  function renderAnalysis() {
+    if (!window.LureLensEngine) return;
+    const messages = extractMessagesFromDOM();
+    const analysis = window.LureLensEngine.analyzeConversation(messages);
+    const shadow = ensureShadowUI();
+
+    const dot = shadow.getElementById('ll-dot');
+    const label = shadow.getElementById('ll-label');
+    const panel = shadow.getElementById('ll-panel');
+
+    let color = '#10B981';
+    let pillText = 'LureLens: Symmetric';
+    if (analysis.riskLevel === 'MEDIUM') {
+      color = '#F59E0B';
+      pillText = `Watchlist (${analysis.activeDimensions}/4)`;
+    } else if (analysis.riskLevel === 'HIGH') {
+      color = '#EF4444';
+      pillText = `High Risk (${analysis.activeDimensions}/4)`;
+    }
+
+    dot.style.background = color;
+    label.textContent = pillText;
+
+    const dimsHtml = Object.entries(analysis.dimensionsMap)
+      .map(
+        ([k, v]) =>
+          `<div class="row"><span class="muted">${k}</span><span style="color:${
+            v ? '#EF4444' : '#10B981'
+          }">${v ? '[TRIPPED]' : '[PASS]'}</span></div>`
+      )
+      .join('');
+
+    const evHtml =
+      analysis.evidence.length === 0
+        ? '<div class="ev muted">No triggers detected in visible thread.</div>'
+        : analysis.evidence
+            .slice(-5)
+            .reverse()
+            .map(
+              (ev) =>
+                `<div class="ev"><div>#${ev.messageIndex + 1} ${ev.label}</div><div class="muted">"${ev.snippet}"</div></div>`
+            )
+            .join('');
+
+    panel.innerHTML = `
+      <div class="row"><span>STAGE</span><span>${analysis.stage}</span></div>
+      <div class="row"><span class="muted">SCORE</span><span>${analysis.compositeScore}/100</span></div>
+      <div class="row"><span class="muted">ASYMMETRY</span><span>${analysis.metrics.asymmetryRatio.toFixed(2)}</span></div>
+      <div class="row"><span class="muted">MESSAGES SCANNED</span><span>${analysis.metrics.totalMessages}</span></div>
+      ${dimsHtml}
+      ${evHtml}
+    `;
+  }
+
+  function scheduleScan() {
+    if (debounceTimer) clearTimeout(debounceTimer);
+    debounceTimer = setTimeout(renderAnalysis, 350);
+  }
+
+  ensureShadowUI();
+  renderAnalysis();
+
+  const observer = new MutationObserver(scheduleScan);
+  observer.observe(document.body || document.documentElement, {
+    childList: true,
+    subtree: true,
+  });
+})();
